@@ -1,4 +1,8 @@
 <resources>
-    <!-- Minimal platform theme; all real theming happens in Compose (see ui/theme). -->
-    <style name="Theme.UrgentRing" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Minimal platform theme; all real theming happens in Compose (see ui/theme).
+         The dark variant lives in values-night/themes.xml. MainActivity calls
+         enableEdgeToEdge(), which picks status/navigation bar icon contrast per mode. -->
+    <style name="Theme.UrgentRing" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
 </resources>

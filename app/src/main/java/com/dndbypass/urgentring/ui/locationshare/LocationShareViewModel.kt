@@ -7,6 +7,7 @@ import com.dndbypass.urgentring.data.AppDatabase
 import com.dndbypass.urgentring.data.LocationShareContact
 import com.dndbypass.urgentring.data.PhoneNumberNormalizer
 import com.dndbypass.urgentring.data.SettingsRepository
+import com.dndbypass.urgentring.locationshare.LocationShareManager
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -21,11 +22,34 @@ class LocationShareViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val whatsAppEnabled = settings.locationShareWhatsApp
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val disclosureAccepted = settings.locationDisclosureAccepted
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val contacts = dao.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** The screen only calls this with true once the disclosure is accepted and prerequisites are met. */
     fun setEnabled(value: Boolean) {
-        viewModelScope.launch { settings.setLocationShareEnabled(value) }
+        viewModelScope.launch {
+            settings.setLocationShareEnabled(value)
+            // Prompts already showing must not lead to a share once the feature is off.
+            if (!value) LocationShareManager.cancelAllPrompts(getApplication<Application>())
+        }
+    }
+
+    /** Records acceptance of the prominent location disclosure. Optionally switches sharing on right after. */
+    fun acceptDisclosure(thenEnable: Boolean = false) {
+        viewModelScope.launch {
+            settings.setLocationDisclosureAccepted(true)
+            if (thenEnable) settings.setLocationShareEnabled(true)
+        }
+    }
+
+    /** Withdraws consent; this also switches sharing off. */
+    fun withdrawDisclosure() {
+        viewModelScope.launch {
+            settings.setLocationDisclosureAccepted(false)
+            LocationShareManager.cancelAllPrompts(getApplication<Application>())
+        }
     }
 
     fun setSmsEnabled(value: Boolean) {
@@ -36,16 +60,19 @@ class LocationShareViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settings.setLocationShareWhatsApp(value) }
     }
 
-    /** Returns false if [rawNumber] isn't a usable phone number. */
+    /** Returns false if [rawNumber] isn't a usable phone number. Re-adding keeps the existing cooldown. */
     fun addContact(displayName: String?, rawNumber: String): Boolean {
         val normalized = PhoneNumberNormalizer.normalize(rawNumber) ?: return false
         viewModelScope.launch {
-            dao.upsert(LocationShareContact(normalized, displayName?.takeIf { it.isNotBlank() }))
+            dao.insertOrKeep(normalized, displayName?.takeIf { it.isNotBlank() })
         }
         return true
     }
 
     fun remove(contact: LocationShareContact) {
-        viewModelScope.launch { dao.delete(contact) }
+        viewModelScope.launch {
+            dao.delete(contact)
+            LocationShareManager.cancelPrompt(getApplication<Application>(), contact.normalizedNumber)
+        }
     }
 }

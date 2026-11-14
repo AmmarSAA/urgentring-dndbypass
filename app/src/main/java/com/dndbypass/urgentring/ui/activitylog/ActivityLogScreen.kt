@@ -12,6 +12,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -24,6 +25,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dndbypass.urgentring.data.CallEvent
 import java.text.DateFormat
 import java.util.Date
+
+// Key the call counter uses for pooled withheld callers (screening/CallCounter).
+private const val UNKNOWN_CALLER_KEY = "__unknown__"
 
 @Composable
 fun ActivityLogScreen(onBack: () -> Unit, viewModel: ActivityLogViewModel = viewModel()) {
@@ -45,6 +49,15 @@ fun ActivityLogScreen(onBack: () -> Unit, viewModel: ActivityLogViewModel = view
                 .padding(padding)
                 .padding(16.dp)
         ) {
+            if (events.isEmpty()) {
+                item(key = "empty") {
+                    Text(
+                        "No calls recorded yet. Incoming calls are listed here once Urgent Ring is the " +
+                            "call-screening app and the feature is on. Entries are kept for 7 days.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
             items(events, key = { it.id }) { event -> EventRow(event) }
         }
     }
@@ -59,6 +72,7 @@ private fun EventRow(event: CallEvent) {
     ) {
         val when_ = DateFormat.getDateTimeInstance().format(Date(event.timestampMillis))
         val suffix = if (event.ringOverridden) " (rang through)" else ""
-        Text("${event.normalizedNumber} — $when_$suffix", modifier = Modifier.padding(12.dp))
+        val who = if (event.normalizedNumber == UNKNOWN_CALLER_KEY) "Hidden number" else event.normalizedNumber
+        Text("$who — $when_$suffix", modifier = Modifier.padding(12.dp))
     }
 }

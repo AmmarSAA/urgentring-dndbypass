@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
@@ -35,11 +36,22 @@ object LocationFetcher {
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
+    /** True only for precise location; approximate-only still counts for [hasLocationPermission]. */
+    fun hasPreciseLocationPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    /** "Allow all the time". Optional: only used to get the location ready when a call is missed. */
+    fun hasBackgroundLocationPermission(context: Context): Boolean =
+        hasLocationPermission(context) &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
     /**
      * Returns the first fresh fix from any enabled provider, else the freshest recent last-known
      * fix. Returns null if there is no permission or no usable fix.
      */
-    suspend fun currentLocation(context: Context): Location? {
+    suspend fun currentLocation(context: Context, perProviderTimeoutMs: Long = PER_PROVIDER_TIMEOUT_MS): Location? {
         if (!hasLocationPermission(context)) return null
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
 
@@ -55,9 +67,14 @@ object LocationFetcher {
             val first = CompletableDeferred<Location?>()
             val workers = providers.map { provider ->
                 launch {
-                    val fix = runCatching {
-                        withTimeoutOrNull(PER_PROVIDER_TIMEOUT_MS) { requestFix(manager, provider) }
-                    }.getOrNull()
+                    // Cancellation (the first fix won, or the caller gave up) must propagate.
+                    val fix = try {
+                        withTimeoutOrNull(perProviderTimeoutMs) { requestFix(manager, provider) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
                     if (fix != null) first.complete(fix)
                 }
             }

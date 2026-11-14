@@ -16,6 +16,12 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+val requiredKeystoreKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+val missingKeystoreKeys = requiredKeystoreKeys.filter { keystoreProperties.getProperty(it).isNullOrBlank() }
+// Only wire up release signing when every key is present; otherwise release tasks fail
+// with a clear message below instead of an NPE or a silently unsigned build.
+val hasReleaseSigning = keystorePropertiesFile.exists() && missingKeystoreKeys.isEmpty()
+
 android {
     namespace = "com.dndbypass.urgentring"
     compileSdk = 36
@@ -24,8 +30,8 @@ android {
         applicationId = "com.dndbypass.urgentring"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.0"
+        versionCode = 3
+        versionName = "0.2.0"
     }
 
     buildFeatures {
@@ -46,7 +52,7 @@ android {
     }
 
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
+        if (hasReleaseSigning) {
             create("release") {
                 storeFile = file(keystoreProperties.getProperty("storeFile"))
                 storePassword = keystoreProperties.getProperty("storePassword")
@@ -61,11 +67,35 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (keystorePropertiesFile.exists()) {
+            if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
     }
+}
+
+// Release builds must be signed with the upload key. Fail early and clearly when
+// keystore.properties is missing or incomplete, but leave debug builds untouched.
+gradle.taskGraph.whenReady {
+    val releaseTaskPattern = Regex("^(assemble|bundle|package|sign|install|publish)Release.*")
+    val wantsRelease = allTasks.any { releaseTaskPattern.matches(it.name) }
+    if (wantsRelease && !hasReleaseSigning) {
+        val reason = if (!keystorePropertiesFile.exists()) {
+            "keystore.properties not found at ${keystorePropertiesFile.absolutePath}"
+        } else {
+            "keystore.properties is missing: ${missingKeystoreKeys.joinToString()}"
+        }
+        throw GradleException(
+            "Cannot build a signed release: $reason. " +
+                "Copy keystore.properties.example to keystore.properties and fill in every value."
+        )
+    }
+}
+
+// Lets Room write its schema JSON (when exportSchema = true) so migrations can be
+// reviewed and tested. Commit the generated app/schemas directory.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {

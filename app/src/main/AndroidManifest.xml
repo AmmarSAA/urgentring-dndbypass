@@ -16,13 +16,19 @@
     <!-- Lets us detect when the call ends so the alert can stop immediately instead of
          always waiting out a fixed timer. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-    <!-- Optional "share my location on missed calls" feature (off until enabled in settings):
-         find the user's position, including when the app is closed, and text it to the
-         callers they selected. -->
+    <!-- Optional "share my location on missed calls" feature (off until the user accepts the
+         in-app location disclosure and enables it). After a missed call from a caller the user
+         selected, a notification offers to open the SMS / WhatsApp composer with the user's
+         location filled in; the user presses Send. Nothing is sent automatically (no SEND_SMS).
+         Background location is optional and only used to have the location ready when the
+         call is missed, even when the app is closed or not in use. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
-    <uses-permission android:name="android.permission.SEND_SMS" />
+
+    <!-- ANSWER_PHONE_CALLS / READ_PHONE_STATE imply telephony; the app still installs (with the
+         call features simply idle) on devices without it. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
         android:name=".UrgentRingApplication"
@@ -68,6 +74,19 @@
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
             android:theme="@style/Theme.UrgentRing" />
+
+        <!--
+          Opened only by tapping the missed-call location prompt notification. Briefly finds the
+          user's location, then opens their SMS / WhatsApp composer with it filled in. Its own
+          empty task affinity keeps it from pulling the main app to the front.
+        -->
+        <activity
+            android:name=".locationshare.ShareLocationActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
     </application>
 </manifest>

@@ -27,9 +27,14 @@ import com.dndbypass.urgentring.permissions.PermissionsHelper
  * neither path can show the call screen (permission not granted, OEM restriction, etc.)
  * the audible alert still fires on its own, so the visual UI here is a bonus, not a
  * single point of failure for the feature actually working.
+ *
+ * The activity itself shows whatever AlertController.activeAlert currently holds and
+ * closes itself when that becomes null, so [dismiss] (called when the alert stops) only
+ * needs to cancel the notification.
  */
-class FullScreenCallNotifier(private val context: Context) {
-    private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+class FullScreenCallNotifier(context: Context) {
+    private val context = context.applicationContext
+    private val notificationManager = this.context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     init {
         val channel = NotificationChannel(CHANNEL_ID, "Urgent incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -59,6 +64,7 @@ class FullScreenCallNotifier(private val context: Context) {
         }
 
         val notifyWorked = runCatching {
+            // FLAG_UPDATE_CURRENT so a second urgent caller's details replace the first's.
             val fullScreenPendingIntent = PendingIntent.getActivity(
                 context,
                 0,
@@ -73,6 +79,7 @@ class FullScreenCallNotifier(private val context: Context) {
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
                 .setFullScreenIntent(fullScreenPendingIntent, true)
+                .setContentIntent(fullScreenPendingIntent)
                 .setOngoing(true)
                 .build()
 
@@ -86,8 +93,29 @@ class FullScreenCallNotifier(private val context: Context) {
         return directLaunchWorked || notifyWorked
     }
 
+    /**
+     * Used instead of [show] while the user is already on a call: a plain heads-up
+     * notification, never a full-screen screen launched over the in-call UI.
+     */
+    fun showInCallNotice(callerDisplayName: String?, callerNumber: String?): Boolean =
+        runCatching {
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setContentTitle("Urgent call waiting")
+                .setContentText(callerDisplayName ?: callerNumber ?: "Unknown caller")
+                .setSmallIcon(R.drawable.ic_notification)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setAutoCancel(true)
+                .build()
+            notificationManager.notify(NOTIFICATION_ID, notification)
+        }.onSuccess {
+            DebugLogger.log(context, "In-call urgent notice posted")
+        }.onFailure {
+            DebugLogger.log(context, "In-call urgent notice FAILED: ${it.message}")
+        }.isSuccess
+
     fun dismiss() {
-        notificationManager.cancel(NOTIFICATION_ID)
+        runCatching { notificationManager.cancel(NOTIFICATION_ID) }
     }
 
     companion object {

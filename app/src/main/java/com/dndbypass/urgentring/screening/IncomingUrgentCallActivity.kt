@@ -1,17 +1,22 @@
 package com.dndbypass.urgentring.screening
 
-import android.app.KeyguardManager
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
@@ -23,56 +28,124 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import com.dndbypass.urgentring.data.DebugLogger
 import com.dndbypass.urgentring.ui.theme.UrgentRingTheme
+import kotlinx.coroutines.launch
 
 /**
  * Full-screen, incoming-call-style alert launched via a full-screen notification
  * intent when a call crosses the ring-through threshold. Answer/Decline act on the
  * real underlying cellular call via TelecomManager, not on anything of our own — we
  * never placed or own this call, we're just offering a faster way to act on it.
+ *
+ * It always shows AlertController.activeAlert (so a second urgent caller replaces the
+ * first one's details, also via onNewIntent) and finishes itself as soon as that alert
+ * stops — the call was answered, ended, or the safety-net timeout fired. Answer/Decline
+ * stop the alert first and only act on a call that is still ringing for this alert, so a
+ * stale screen can never hang up an unrelated conversation.
+ *
+ * The keyguard is deliberately not dismissed: requestDismissKeyguard would put the PIN
+ * bouncer over this screen. setShowWhenLocked/setTurnScreenOn are enough.
  */
 class IncomingUrgentCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
         setShowWhenLocked(true)
         setTurnScreenOn(true)
-        (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager)
-            .requestDismissKeyguard(this, null)
 
-        val callerName = intent.getStringExtra(EXTRA_NAME)
-        val callerNumber = intent.getStringExtra(EXTRA_NUMBER)
+        if (AlertController.activeAlert.value == null) {
+            // Launched from a leftover notification after the alert already ended.
+            finish()
+            return
+        }
+
+        lifecycleScope.launch {
+            AlertController.activeAlert.collect { alert ->
+                if (alert == null && !isFinishing) finish()
+            }
+        }
 
         setContent {
+            val alert by AlertController.activeAlert.collectAsState()
             UrgentRingTheme {
                 IncomingCallScreen(
-                    callerName = callerName,
-                    callerNumber = callerNumber,
-                    onAnswer = { answerCall(); finish() },
-                    onDecline = { declineCall(); finish() }
+                    callerName = alert?.callerName,
+                    callerNumber = alert?.callerNumber,
+                    onAnswer = { answerCall(alert?.id) },
+                    onDecline = { declineCall(alert?.id) }
                 )
             }
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun answerCall() {
-        val telecomManager = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
-        runCatching { telecomManager.acceptRingingCall() }
-            .onFailure { DebugLogger.log(this, "acceptRingingCall FAILED: ${it.message}") }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // The displayed caller comes from AlertController.activeAlert, which already holds
+        // the newest alert; keep getIntent() current too.
+        setIntent(intent)
     }
 
-    private fun declineCall() {
-        val telecomManager = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
-        @Suppress("DEPRECATION")
-        runCatching { telecomManager.endCall() }
-            .onFailure { DebugLogger.log(this, "endCall FAILED: ${it.message}") }
+    /**
+     * Whether the call behind alert [alertId] is still ringing. With READ_PHONE_STATE denied
+     * the state is unknown; then the alert still being active is the best signal we have
+     * (without that permission it can only stop via the buttons or the timeout).
+     */
+    private fun isRingingFor(alertId: Long?): Boolean {
+        if (alertId == null || AlertController.activeAlert.value?.id != alertId) return false
+        val state = CallStateWatcher.currentCallState(this) ?: return true
+        return state == TelephonyManager.CALL_STATE_RINGING
+    }
+
+    @SuppressLint("MissingPermission") // ANSWER_PHONE_CALLS may be denied; the SecurityException is handled
+    @Suppress("DEPRECATION")
+    private fun answerCall(alertId: Long?) {
+        val ringing = isRingingFor(alertId)
+        AlertController.stopAlert(this, alertId, "Answer tapped on call screen")
+        if (ringing) {
+            val telecomManager = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+            runCatching { telecomManager.acceptRingingCall() }
+                .onFailure {
+                    DebugLogger.log(this, "acceptRingingCall FAILED: ${it.message}")
+                    showFeedback("Couldn't answer from here — use your phone's call screen")
+                }
+        } else {
+            showFeedback("This call is no longer ringing")
+        }
+        finish()
+    }
+
+    @SuppressLint("MissingPermission") // ANSWER_PHONE_CALLS may be denied; the SecurityException is handled
+    @Suppress("DEPRECATION")
+    private fun declineCall(alertId: Long?) {
+        val ringing = isRingingFor(alertId)
+        AlertController.stopAlert(this, alertId, "Decline tapped on call screen")
+        if (ringing) {
+            // So the location-share watch doesn't treat this deliberate decline as a miss.
+            MissedCallDetector.noteDeclinedFromApp()
+            val telecomManager = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+            runCatching { telecomManager.endCall() }
+                .onFailure {
+                    DebugLogger.log(this, "endCall FAILED: ${it.message}")
+                    showFeedback("Couldn't decline from here — use your phone's call screen")
+                }
+        } else {
+            showFeedback("This call is no longer ringing")
+        }
+        finish()
+    }
+
+    private fun showFeedback(message: String) {
+        Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
     }
 
     companion object {
@@ -90,7 +163,7 @@ private fun IncomingCallScreen(
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF1B1B1B)) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(32.dp),
+            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {

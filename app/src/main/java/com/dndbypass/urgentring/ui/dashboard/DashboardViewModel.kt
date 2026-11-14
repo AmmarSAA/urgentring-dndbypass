@@ -14,7 +14,14 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
     val featureEnabled = settingsRepository.featureEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    val countWithheldCallers = settingsRepository.countWithheldCallers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     fun setFeatureEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setFeatureEnabled(enabled) }
+    }
+
+    fun setCountWithheldCallers(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setCountWithheldCallers(enabled) }
     }
 }
