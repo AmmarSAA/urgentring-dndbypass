@@ -1,11 +1,11 @@
-# Play Console checklist: release 0.2.0 (versionCode 3)
+# Play Console checklist: release 0.2.0 (versionCode 4)
 
 Work through this in order. The declarations under **App content** must be done
 before the release is sent for review, or Play blocks the rollout.
 
 ## 0. Before you build
 
-- [ ] `app/build.gradle.kts` has `versionCode = 3`, `versionName = "0.2.0"` (code 2 is
+- [ ] `app/build.gradle.kts` has `versionCode = 4`, `versionName = "0.2.0"` (codes 2 and 3 are
       already used on Play).
 - [ ] `keystore.properties` is present with all four keys. `./gradlew bundleRelease`
       now fails with a clear error if it is not.
