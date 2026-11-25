@@ -15,15 +15,20 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.dndbypass.urgentring.MainActivity
 import com.dndbypass.urgentring.data.SettingsRepository
 import com.dndbypass.urgentring.ui.activitylog.ActivityLogScreen
 import com.dndbypass.urgentring.ui.dashboard.DashboardScreen
 import com.dndbypass.urgentring.ui.debuglog.DebugLogScreen
-import com.dndbypass.urgentring.ui.donate.DonateScreen
+import com.dndbypass.urgentring.ui.family.FamilyScreen
+import com.dndbypass.urgentring.ui.support.SupportScreen
 import com.dndbypass.urgentring.ui.help.HelpFeedbackScreen
 import com.dndbypass.urgentring.ui.locationshare.LocationShareScreen
 import com.dndbypass.urgentring.ui.onboarding.OnboardingScreen
 import com.dndbypass.urgentring.ui.permissions.PermissionsScreen
+import com.dndbypass.urgentring.ui.plans.PlansScreen
+import com.dndbypass.urgentring.ui.plans.TelegramLinkScreen
+import com.dndbypass.urgentring.ui.plans.WhatsAppLinkScreen
 import com.dndbypass.urgentring.ui.rules.EditRuleScreen
 import com.dndbypass.urgentring.ui.rules.NEW_RULE_KEY
 import com.dndbypass.urgentring.ui.rules.RulesListScreen
@@ -38,8 +43,12 @@ object Routes {
     const val PERMISSIONS = "permissions"
     const val DEBUG_LOG = "debug_log"
     const val HELP_FEEDBACK = "help_feedback"
-    const val DONATE = "donate"
+    const val SUPPORT = "support"
     const val LOCATION_SHARE = "location_share"
+    const val FAMILY = "family"
+    const val PLANS = "plans"
+    const val TELEGRAM_LINK = "plans/telegram"
+    const val WHATSAPP_LINK = "plans/whatsapp"
 
     // Rule keys are E.164 ("+92...") so encode them for the path segment.
     fun editRule(ruleKey: String) = "rules/edit/${Uri.encode(ruleKey)}"
@@ -65,8 +74,25 @@ private fun NavHostController.navigateFrom(entry: NavBackStackEntry, route: Stri
     navigate(route) { launchSingleTop = true }
 }
 
+/** From a link screen: back to Plans if that's where it was opened from, rather than stacking a copy. */
+private fun openPlansFrom(navController: NavHostController, entry: NavBackStackEntry) {
+    if (navController.previousBackStackEntry?.destination?.route == Routes.PLANS) {
+        navController.popFrom(entry)
+    } else {
+        navController.navigateFrom(entry, Routes.PLANS)
+    }
+}
+
+/**
+ * [pendingDestination] is a one-shot request from outside the app (e.g. the Quick Settings tile
+ * asking for the Permissions screen); [onPendingDestinationHandled] is called once it is used.
+ */
 @Composable
-fun UrgentRingNavHost(navController: NavHostController = rememberNavController()) {
+fun UrgentRingNavHost(
+    navController: NavHostController = rememberNavController(),
+    pendingDestination: String? = null,
+    onPendingDestinationHandled: () -> Unit = {}
+) {
     val context = LocalContext.current
     val settingsRepository = remember(context) { SettingsRepository(context.applicationContext) }
 
@@ -82,6 +108,20 @@ fun UrgentRingNavHost(navController: NavHostController = rememberNavController()
         }
     }
     val start = startDestination ?: return
+
+    // Opened from the tile to finish setup: push Permissions on top of the Dashboard so Back
+    // returns there. A first-time user stays in Onboarding, which walks through the same setup.
+    LaunchedEffect(pendingDestination, start) {
+        val destination = pendingDestination ?: return@LaunchedEffect
+        val inOnboarding = (navController.currentDestination?.route ?: start) == Routes.ONBOARDING
+        if (destination == MainActivity.DESTINATION_PERMISSIONS && !inOnboarding) {
+            navController.navigate(Routes.PERMISSIONS) { launchSingleTop = true }
+        }
+        if (destination == MainActivity.DESTINATION_FAMILY && !inOnboarding) {
+            navController.navigate(Routes.FAMILY) { launchSingleTop = true }
+        }
+        onPendingDestinationHandled()
+    }
 
     NavHost(navController = navController, startDestination = start) {
         composable(Routes.ONBOARDING) {
@@ -104,7 +144,27 @@ fun UrgentRingNavHost(navController: NavHostController = rememberNavController()
                 onOpenLocationShare = { navController.navigateFrom(entry, Routes.LOCATION_SHARE) },
                 onOpenDebugLog = { navController.navigateFrom(entry, Routes.DEBUG_LOG) },
                 onOpenHelpFeedback = { navController.navigateFrom(entry, Routes.HELP_FEEDBACK) },
-                onOpenDonate = { navController.navigateFrom(entry, Routes.DONATE) }
+                onOpenSupport = { navController.navigateFrom(entry, Routes.SUPPORT) },
+                onOpenPlans = { navController.navigateFrom(entry, Routes.PLANS) }
+            )
+        }
+        composable(Routes.PLANS) { entry ->
+            PlansScreen(
+                onBack = { navController.popFrom(entry) },
+                onOpenTelegram = { navController.navigateFrom(entry, Routes.TELEGRAM_LINK) },
+                onOpenWhatsAppLink = { navController.navigateFrom(entry, Routes.WHATSAPP_LINK) }
+            )
+        }
+        composable(Routes.TELEGRAM_LINK) { entry ->
+            TelegramLinkScreen(
+                onBack = { navController.popFrom(entry) },
+                onOpenPlans = { openPlansFrom(navController, entry) }
+            )
+        }
+        composable(Routes.WHATSAPP_LINK) { entry ->
+            WhatsAppLinkScreen(
+                onBack = { navController.popFrom(entry) },
+                onOpenPlans = { openPlansFrom(navController, entry) }
             )
         }
         composable(Routes.RULES) { entry ->
@@ -126,7 +186,24 @@ fun UrgentRingNavHost(navController: NavHostController = rememberNavController()
             PermissionsScreen(onBack = { navController.popFrom(entry) })
         }
         composable(Routes.LOCATION_SHARE) { entry ->
-            LocationShareScreen(onBack = { navController.popFrom(entry) })
+            LocationShareScreen(
+                onBack = { navController.popFrom(entry) },
+                onOpenFamily = { navController.navigateFrom(entry, Routes.FAMILY) },
+                onOpenPlans = { navController.navigateFrom(entry, Routes.PLANS) }
+            )
+        }
+        composable(Routes.FAMILY) { entry ->
+            FamilyScreen(
+                onBack = { navController.popFrom(entry) },
+                onOpenLocationShare = {
+                    // Usually opened from Location sharing: go back to it rather than stacking a copy.
+                    if (navController.previousBackStackEntry?.destination?.route == Routes.LOCATION_SHARE) {
+                        navController.popFrom(entry)
+                    } else {
+                        navController.navigateFrom(entry, Routes.LOCATION_SHARE)
+                    }
+                }
+            )
         }
         composable(Routes.DEBUG_LOG) { entry ->
             DebugLogScreen(onBack = { navController.popFrom(entry) })
@@ -134,8 +211,8 @@ fun UrgentRingNavHost(navController: NavHostController = rememberNavController()
         composable(Routes.HELP_FEEDBACK) { entry ->
             HelpFeedbackScreen(onBack = { navController.popFrom(entry) })
         }
-        composable(Routes.DONATE) { entry ->
-            DonateScreen(onBack = { navController.popFrom(entry) })
+        composable(Routes.SUPPORT) { entry ->
+            SupportScreen(onBack = { navController.popFrom(entry) })
         }
     }
 }

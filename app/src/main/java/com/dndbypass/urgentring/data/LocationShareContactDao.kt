@@ -16,6 +16,12 @@ interface LocationShareContactDao {
     @Query("SELECT * FROM location_share_contacts WHERE normalizedNumber = :number LIMIT 1")
     suspend fun find(number: String): LocationShareContact?
 
+    @Query("SELECT COUNT(*) FROM location_share_contacts")
+    suspend fun count(): Int
+
+    @Query("SELECT * FROM location_share_contacts")
+    suspend fun all(): List<LocationShareContact>
+
     /**
      * Overwrites the whole row, INCLUDING lastSentMillis (resets the cooldown).
      * Prefer [insertOrKeep] when adding/renaming a contact.
@@ -25,12 +31,13 @@ interface LocationShareContactDao {
 
     /**
      * Adds the contact, or updates just its display name if it already exists — the
-     * existing lastSentMillis (cooldown) is preserved. Single atomic statement.
+     * existing lastSentMillis (cooldown) and selected channels are preserved. Single atomic statement.
      */
     @Query(
-        "INSERT OR REPLACE INTO location_share_contacts (normalizedNumber, displayName, lastSentMillis) " +
+        "INSERT OR REPLACE INTO location_share_contacts (normalizedNumber, displayName, lastSentMillis, channels) " +
             "VALUES (:number, :displayName, COALESCE(" +
-            "(SELECT lastSentMillis FROM location_share_contacts WHERE normalizedNumber = :number), 0))"
+            "(SELECT lastSentMillis FROM location_share_contacts WHERE normalizedNumber = :number), 0), COALESCE(" +
+            "(SELECT channels FROM location_share_contacts WHERE normalizedNumber = :number), 'tap'))"
     )
     suspend fun insertOrKeep(number: String, displayName: String?)
 
@@ -47,6 +54,10 @@ interface LocationShareContactDao {
 
     @Query("UPDATE location_share_contacts SET lastSentMillis = :millis WHERE normalizedNumber = :number")
     suspend fun markSent(number: String, millis: Long)
+
+    /** Sets the selected channels (encoded by ChannelSetCodec). Returns 0 if the contact is gone. */
+    @Query("UPDATE location_share_contacts SET channels = :channels WHERE normalizedNumber = :number")
+    suspend fun setChannels(number: String, channels: String): Int
 
     @Delete
     suspend fun delete(contact: LocationShareContact)

@@ -17,6 +17,15 @@ import androidx.core.content.ContextCompat
 import com.dndbypass.urgentring.data.DebugLogger
 import com.dndbypass.urgentring.data.PhoneNumberNormalizer
 
+/** How sure the detector is that the call was really missed. */
+enum class MissKind {
+    /** Rang and ended without being answered (or was declined from the phone's own screen). */
+    MISSED,
+
+    /** A waiting call during another call ended; it may actually have been answered. */
+    UNCERTAIN_WAITING_CALL
+}
+
 /**
  * Reports a call that rang and then ended without ever being answered.
  *
@@ -26,8 +35,9 @@ import com.dndbypass.urgentring.data.PhoneNumberNormalizer
  * - Normal call: OFFHOOK after RINGING is "answered" (no miss); RINGING then IDLE is a miss.
  * - Call waiting (the user was already OFFHOOK before this call rang): the state goes
  *   OFFHOOK -> RINGING -> OFFHOOK whether the waiting call was ignored, declined or answered,
- *   and Android doesn't tell a screening-role app which. We treat it as a miss; that's safe
- *   because the result is only a notification the user can ignore, never an automatic send.
+ *   and Android doesn't tell a screening-role app which. We report it as
+ *   [MissKind.UNCERTAIN_WAITING_CALL]: it may only lead to a notification the user can ignore,
+ *   never to an automatic send.
  * - Declining from Urgent Ring's own alert screen ([noteDeclinedFromApp]) is not a miss.
  *   Declining from the phone's own call screen can't be told apart from a miss.
  *
@@ -42,18 +52,20 @@ class MissedCallDetector(private val context: Context) {
     private var modernCallback: TelephonyCallback? = null
     private var legacyListener: PhoneStateListener? = null
     private var expectedNumber: String? = null
-    private var onMissed: (() -> Unit)? = null
+    private var onMissed: ((MissKind, Long) -> Unit)? = null
     private var startedAtElapsed = 0L
+    private var ringStartedElapsed = 0L
     private var wasInCallBeforeRinging = false
     private var sawRinging = false
     private var finished = false
 
     /**
      * Returns false if READ_PHONE_STATE is missing or registration failed. [onMissed] fires at
-     * most once. [expectedNumber] is the screened caller's number (raw or normalized), used only
+     * most once, with how the call was missed and how long it rang (ms; from the first RINGING
+     * this watch saw, so a bit shorter than the caller's side). [expectedNumber] is the screened caller's number (raw or normalized), used only
      * to double-check attribution where the platform reports the ringing number.
      */
-    fun watch(expectedNumber: String? = null, onMissed: () -> Unit): Boolean {
+    fun watch(expectedNumber: String? = null, onMissed: (MissKind, Long) -> Unit): Boolean {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) !=
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -87,7 +99,9 @@ class MissedCallDetector(private val context: Context) {
     }
 
     private fun handle(state: Int, reportedNumber: String?) {
-        var missed: (() -> Unit)? = null
+        var missed: ((MissKind, Long) -> Unit)? = null
+        var ringMillis = 0L
+        var kind = MissKind.MISSED
         var endReason: String? = null
         synchronized(this) {
             if (finished) return
@@ -99,6 +113,7 @@ class MissedCallDetector(private val context: Context) {
                     ) {
                         endReason = "a different number is ringing"
                     } else {
+                        if (!sawRinging) ringStartedElapsed = SystemClock.elapsedRealtime()
                         sawRinging = true
                     }
                 }
@@ -109,6 +124,8 @@ class MissedCallDetector(private val context: Context) {
                         // Back to the existing call: the waiting call was ignored/declined (or
                         // possibly answered — indistinguishable). Treated as a miss; see class doc.
                         missed = onMissed
+                        ringMillis = SystemClock.elapsedRealtime() - ringStartedElapsed
+                        kind = MissKind.UNCERTAIN_WAITING_CALL
                         endReason = "waiting call ended while on another call — treated as missed"
                     }
                     else -> endReason = "call answered — no location prompt"
@@ -118,14 +135,15 @@ class MissedCallDetector(private val context: Context) {
                         endReason = "declined from Urgent Ring's alert — no location prompt"
                     } else {
                         missed = onMissed
-                        endReason = "call missed"
+                        ringMillis = SystemClock.elapsedRealtime() - ringStartedElapsed
+                        endReason = "call missed after ${ringMillis / 1000}s of ringing"
                     }
                 }
             }
             Unit // keeps the when above a statement, not the lambda's result
         }
         if (endReason != null) finish(endReason)
-        missed?.invoke()
+        missed?.invoke(kind, ringMillis)
     }
 
     @RequiresApi(Build.VERSION_CODES.S)

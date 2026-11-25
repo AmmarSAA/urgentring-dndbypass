@@ -14,7 +14,7 @@
 </head>
 <body>
 <h1>Privacy Policy for Urgent Ring</h1>
-<p class="updated">Last updated: November 14, 2026</p>
+<p class="updated">Last updated: November 24, 2026</p>
 
 <p>Urgent Ring ("the app") is developed by Ammar S. ("we", "us"). This policy explains
 what the app accesses on your device and how that information is handled.</p>
@@ -35,38 +35,92 @@ what the app accesses on your device and how that information is handled.</p>
     tap Answer or Decline on the app's own incoming-call screen.</li>
   <li><strong>Notifications and full-screen alerts</strong> (<code>POST_NOTIFICATIONS</code>,
     <code>USE_FULL_SCREEN_INTENT</code>) &mdash; used to show the urgent incoming-call screen and the
-    &ldquo;tap to send your location&rdquo; notification.</li>
+    &ldquo;tap to send your location&rdquo; notification and the &ldquo;location sent&rdquo; notice.</li>
+  <li><strong>Notification access</strong> (optional, off by default) &mdash; only used by &ldquo;Ring through
+    for WhatsApp calls&rdquo;; see the next section.</li>
+</ul>
+
+<h2>Optional: WhatsApp calls ringing through</h2>
+<p>This feature is <strong>off by default</strong>. When you turn on &ldquo;Ring through for WhatsApp
+calls&rdquo;, the app first explains what it needs, then sends you to Android's Notification access setting.</p>
+<ul>
+  <li><strong>Notification access</strong> (Android's notification listener) &mdash; Android passes every
+    notification to apps with this access. Urgent Ring discards every notification that does not come from
+    WhatsApp or WhatsApp Business without looking at it, and only checks whether a WhatsApp notification is a
+    call (from its type, not its text). For calls it reads who is calling (the name or number WhatsApp shows)
+    and whether the call is ringing, answered or ended. That is used only to apply your
+    caller rules, so a repeat or chosen caller can ring through Silent/Do Not Disturb like a phone call.</li>
+  <li>Message contents and every other notification are never read, stored or sent. The only thing kept is the
+    same short call history used for phone calls (the caller's number, or their WhatsApp name when no number is
+    known, and the time), deleted after 7 days.</li>
+  <li>You can turn the feature off in the app, or remove Notification access in Android Settings, at any
+    time.</li>
 </ul>
 
 <h2>Optional: sharing your location after a missed call</h2>
 <p>This feature is <strong>off by default</strong>. Before it can be turned on, the app shows a notice
 explaining that it collects location data, <strong>including when the app is closed or not in use</strong>,
-and asks you to accept. It only does anything for the specific contacts you select in the app's
-&ldquo;Location sharing&rdquo; settings.</p>
+that it can <strong>send your location automatically</strong>, and how; and asks you to accept. It only does
+anything for the specific contacts you select in the app's &ldquo;Location sharing&rdquo; settings, and only
+in the ways you choose for each contact.</p>
 <ul>
   <li><strong>Location</strong> (<code>ACCESS_FINE_LOCATION</code>, <code>ACCESS_COARSE_LOCATION</code>, and
-    optionally <code>ACCESS_BACKGROUND_LOCATION</code>) &mdash; when you miss a call from a contact you selected,
-    the app reads your current location once. If you granted &ldquo;Allow all the time&rdquo;, it does this
-    right away, while the app is closed, so the message is ready when you look at your phone. If you did not,
-    it reads your location when you tap the notification. Location is used only to let you share it with the
-    contacts you picked, and for nothing else.</li>
-  <li><strong>You always send it yourself.</strong> The app never sends text messages and does not have
-    permission to. It shows a notification saying &ldquo;Missed call from X &mdash; tap to send your
-    location&rdquo;. Tapping it opens your own SMS app (or WhatsApp, if you chose that) with a message and a
-    map link already filled in. Nothing is sent unless you press Send there.</li>
-  <li>Your location is not sent to us or to anyone else. It is held on your device only until you use or
-    dismiss the notification, and is not kept in any history. You can turn the feature off or remove a
-    contact at any time.</li>
+    <code>ACCESS_BACKGROUND_LOCATION</code>) &mdash; when you miss a call from a contact you selected, the app
+    reads your current location once. With &ldquo;Allow all the time&rdquo; it does this right away, while the
+    app is closed or your phone is locked; this is required for the automatic options below. Without it, the
+    app only offers tap-to-send and reads your location when you tap the notification. Location is used only
+    to share it with the contacts you picked, and for nothing else.</li>
+  <li><strong>Automatic text message</strong> (<code>SEND_SMS</code>; only in app versions that offer it, only
+    if you turn it on for a contact, and you confirm it separately for each contact) &mdash; right after a missed call from that contact, the app itself
+    sends a normal text message from your phone and SIM to that contact's number: &ldquo;&lt;your name&gt; missed
+    your call. Location: &lt;Google Maps link&gt; (accuracy, time). Sent automatically by Urgent Ring.&rdquo; You
+    are not asked each time. Text messages are not encrypted. It is sent at most once per missed call and at
+    most once every 15 minutes per contact, and never for a waiting call that you may have answered. Your carrier's normal SMS charges apply. The
+    permission is used for nothing else.</li>
+  <li><strong>Limits on automatic sending</strong> (automatic text message and family push) &mdash; the app
+    sends automatically only after a call that rang for at least 15 seconds, so a quick ring cannot be used to
+    fetch your location; at most once every 15 minutes per person; only while the &ldquo;Location sent
+    automatically&rdquo; notification is allowed, because you get that notification every time your location is
+    sent; and while anyone gets your location automatically, the app's main screen says so. In every other case
+    you get the tap-to-send notification instead.</li>
+  <li><strong>Family push</strong> (only after you pair your phone with a family member's Urgent Ring by
+    scanning a QR code in person; pairing is the consent step and can be undone at any time) &mdash; after a missed call
+    from that family member, your location is sent automatically to their phone. It is encrypted on your phone
+    with a key that only the two paired phones have, and delivered through the ntfy relay service
+    (<code>ntfy.sh</code> by default, or a server you set). The relay only sees encrypted data and a random
+    channel name, so it cannot read your location or who you are; like any web service it can see the IP
+    address that connects to it, and when messages are sent. It keeps each encrypted message for up to about
+    12 hours (so a phone that was offline still receives it), then deletes it. The same works the other way: when your family member misses your
+    call, their phone sends you their location, and you get a notification that opens it in your map app. To
+    receive these, while you have a pairing with alerts on the app keeps a connection to the relay open in the
+    background (shown by an ongoing notification, <code>FOREGROUND_SERVICE</code>) and checks it again
+    after a restart (<code>RECEIVE_BOOT_COMPLETED</code>). The pairing (the name and number you entered for
+    that person, the random channel name and the key) is stored only on the two phones; the key is only ever
+    inside the QR code shown on one phone's screen (screenshots of it are blocked) and is never copied to the
+    clipboard, a backup or a new phone. The camera
+    (<code>CAMERA</code>) is used only to read the pairing QR code when you tap &ldquo;Scan their code&rdquo;;
+    the image is processed on your phone and nothing is kept. You can switch sending or alerts off for each
+    pairing, or unpair (which also tells the other phone). Family push is the only reason the app uses the
+    internet (<code>INTERNET</code>).</li>
+  <li><strong>Tap-to-send</strong> (always available as the fallback) &mdash; a notification says &ldquo;Missed
+    call from X &mdash; tap to send your location&rdquo;. Tapping it opens your own SMS app (or WhatsApp, if you
+    chose that) with a message and a map link already filled in. Nothing is sent unless you press Send there.
+    It is also shown when an automatic send isn't possible or fails.</li>
+  <li>Your location is never sent to us. It is not kept in any history: it is held on your device only until it
+    is sent or the notification is used or dismissed. The Activity log lists each automatic send (contact,
+    channel, time and whether it was sent or delivered) without the location, for 7 days. You can change the
+    channels for a contact, remove a contact, turn the feature off or withdraw consent at any time.</li>
 </ul>
 
 <h2>Where that data goes</h2>
-<p><strong>Nowhere but your device, unless you choose to send a message.</strong> Urgent Ring has no server or
-backend. Call history (caller numbers and times), caller rules, the contacts you selected for location sharing,
-and settings are stored only in a local database on your phone. The app contains no analytics SDK and no
-advertising SDK, and never transmits your calls, contacts, numbers or location to us or to any other
-service.</p>
-<p>The only information that can leave your phone is a location message that you yourself send to a contact
-through your SMS app or WhatsApp.</p>
+<p>Urgent Ring has no account and no analytics or advertising SDK, and never transmits your calls, contacts or
+numbers to us or to any other service. Call history (caller numbers, or WhatsApp names, and times), caller
+rules, the contacts you selected for location sharing, family push pairings, the automatic-send log and
+settings are stored only in
+a local database on your phone.</p>
+<p>The only information that can leave your phone is your location, sent to the contacts you chose, in the
+ways you chose above: a text message through your mobile carrier, an encrypted family push through the ntfy
+relay, or a message you send yourself through your SMS app or WhatsApp.</p>
 
 <h2>Diagnostics log</h2>
 <p>The app keeps a short local diagnostics log (the &ldquo;Debug logs&rdquo; screen) to help solve problems.
@@ -75,21 +129,32 @@ to us yourself, for example in a support email.</p>
 
 <h2>Sharing</h2>
 <p>We do not sell, rent, or share any data with third parties, and we never receive your data. A location
-message you choose to send goes directly from your phone to the person you picked, through your mobile
-carrier or WhatsApp, which have their own privacy policies.</p>
+message goes from your phone to the person you picked: by text message through your mobile carrier, through
+WhatsApp if you send it there yourself, or as an encrypted family push through the ntfy relay (which cannot
+read it). Carriers, WhatsApp and the ntfy service have their own privacy policies.</p>
 
 <h2>Deleting your data</h2>
 <p>Uninstalling the app removes all of its locally stored data. You can also clear it at
-any time via Android Settings → Apps → Urgent Ring → Storage → Clear data.</p>
+any time via Android Settings → Apps → Urgent Ring → Storage → Clear data. The app's data is not included in
+backups or copied to a new phone.</p>
+<p>Uninstalling (or clearing data) does not tell a paired family member's phone: it keeps the pairing,
+including the name and number it holds for you, until they unpair. To remove a pairing from the other phone
+too, tap <strong>Unpair</strong> on the Family push screen before uninstalling.</p>
 
 <h2>Third-party links</h2>
-<p>The app's Donate and Help &amp; Feedback buttons open external services (Buy Me a Coffee,
-Ko-fi, or your email app) outside the app. Those services have their own privacy
+<p>The app's Support and Help &amp; Feedback buttons open other apps or services (Google Play,
+the share sheet, or your email app) outside the app. Those services have their own privacy
 policies, which we don't control.</p>
 
 <h2>Changes to this policy</h2>
-<p>We may update this policy as the app changes. Continuing to use the app after an
-update means you accept the revised policy.</p>
+<p>We may update this policy as the app changes. If a change affects how your location is used (for example a
+new way of sending it), the app shows the new location notice and asks for your consent again before using
+your location that way; until you accept, it keeps working only as you agreed before. Other changes take
+effect when published here.</p>
+
+<h2>Trademarks</h2>
+<p>WhatsApp is a trademark of WhatsApp LLC. Urgent Ring is not affiliated with, endorsed by or sponsored by
+WhatsApp or Meta.</p>
 
 <h2>Contact</h2>
 <p>Questions about this policy or the app: <strong>contact@ammarsaa.com</strong></p>

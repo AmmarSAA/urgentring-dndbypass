@@ -27,11 +27,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -39,15 +41,23 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
+import com.dndbypass.urgentring.R
+import com.dndbypass.urgentring.data.AppCoroutineScope
+import com.dndbypass.urgentring.data.SettingsRepository
 import com.dndbypass.urgentring.permissions.PermissionsHelper
+import com.dndbypass.urgentring.screening.WhatsAppCallListener
 import com.dndbypass.urgentring.ui.common.OnResumeEffect
 import com.dndbypass.urgentring.ui.common.appDetailsSettingsIntent
 import com.dndbypass.urgentring.ui.common.appNotificationSettingsIntent
 import com.dndbypass.urgentring.ui.common.isPermanentlyDenied
 import com.dndbypass.urgentring.ui.common.isPermissionGranted
 import com.dndbypass.urgentring.ui.common.launchFirstAvailable
+import com.dndbypass.urgentring.ui.whatsapp.rememberWhatsAppAccessRequest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @Composable
 fun PermissionsScreen(onBack: () -> Unit) {
@@ -80,6 +90,32 @@ fun PermissionsScreen(onBack: () -> Unit) {
             }
         }
         refreshTick++
+    }
+
+    val settingsRepository = remember(context) { SettingsRepository(context.applicationContext) }
+    val whatsAppCallsEnabled by settingsRepository.whatsAppCallsEnabled.collectAsState(initial = false)
+    val requestWhatsAppAccess = rememberWhatsAppAccessRequest(
+        onEnable = {
+            AppCoroutineScope.io.launch {
+                settingsRepository.setWhatsAppCallsEnabled(true)
+                WhatsAppCallListener.requestRebind(context.applicationContext)
+            }
+        },
+        onResult = {
+            refreshTick++
+            // Access may have just been granted: bind the listener now, not only on the next Dashboard visit.
+            AppCoroutineScope.io.launch {
+                WhatsAppCallListener.rebindIfNeeded(context.applicationContext, settingsRepository.whatsAppCallsEnabled.first())
+            }
+        }
+    )
+    // Android 13+ blocks Notification access for sideloaded apps ("restricted settings"); a Play
+    // install never sees that, so the workaround is only mentioned for other installs.
+    val notificationAccessDescription = if (PermissionsHelper.mayHitRestrictedSettings(context)) {
+        stringResource(R.string.perm_notification_access_desc) + "\n\n" +
+            stringResource(R.string.perm_notification_access_restricted_hint)
+    } else {
+        stringResource(R.string.perm_notification_access_desc)
     }
 
     fun openAppSettings() {
@@ -197,6 +233,18 @@ fun PermissionsScreen(onBack: () -> Unit) {
                     buttonLabel = runtimeButtonLabel(Manifest.permission.READ_PHONE_STATE),
                     onRequest = { requestRuntime(Manifest.permission.READ_PHONE_STATE) }
                 )
+                // Only needed for WhatsApp calls, so only shown once the user opted in (or already
+                // granted it). The button goes through the same prominent disclosure as the
+                // Dashboard switch, never straight to the system page.
+                if (whatsAppCallsEnabled || PermissionsHelper.isNotificationListenerEnabled(context)) {
+                    PermissionCard(
+                        title = stringResource(R.string.perm_notification_access_title),
+                        description = notificationAccessDescription,
+                        granted = PermissionsHelper.isNotificationListenerEnabled(context),
+                        buttonLabel = stringResource(R.string.open_settings),
+                        onRequest = requestWhatsAppAccess
+                    )
+                }
                 OemBackgroundPopupCard(
                     onOpenAppSettings = {
                         settingsLauncher.launchFirstAvailable(
@@ -214,18 +262,9 @@ fun PermissionsScreen(onBack: () -> Unit) {
 private fun OemBackgroundPopupCard(onOpenAppSettings: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Background pop-up (some phones)", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Xiaomi/MIUI and some other phone makers block apps from showing a full-screen " +
-                    "alert from the background unless you separately allow it — Android has no " +
-                    "setting we can check for this, so we can't show granted/not granted here. " +
-                    "On the app's own settings page, look under Permissions (or \"Other " +
-                    "permissions\") for something like \"Display pop-up windows while running " +
-                    "in the background\" and turn it on, along with \"Show on Lock screen\" and " +
-                    "\"Autostart\" if present.",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Button(onClick = onOpenAppSettings) { Text("Open app settings") }
+            Text(stringResource(R.string.perm_oem_popup_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.perm_oem_popup_desc), style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = onOpenAppSettings) { Text(stringResource(R.string.perm_oem_popup_button)) }
         }
     }
 }

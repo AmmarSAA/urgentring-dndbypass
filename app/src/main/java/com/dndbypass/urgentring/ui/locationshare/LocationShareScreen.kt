@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,24 +43,47 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.dndbypass.urgentring.R
 import com.dndbypass.urgentring.data.LocationShareContact
+import com.dndbypass.urgentring.data.SettingsRepository
 import com.dndbypass.urgentring.locationshare.LocationFetcher
 import com.dndbypass.urgentring.locationshare.LocationShareManager
+import com.dndbypass.urgentring.locationshare.channel.AutoSendRateLimiter
+import com.dndbypass.urgentring.locationshare.channel.ChannelAvailability
+import com.dndbypass.urgentring.locationshare.channel.ChannelGates
+import com.dndbypass.urgentring.locationshare.channel.ChannelSelector
+import com.dndbypass.urgentring.locationshare.channel.ChannelSetCodec
+import com.dndbypass.urgentring.locationshare.channel.LocationChannelRegistry
+import com.dndbypass.urgentring.locationshare.channel.LocationChannelType
+import com.dndbypass.urgentring.locationshare.channel.SetupReason
+import com.dndbypass.urgentring.locationshare.channel.SmsLocationChannel
+import com.dndbypass.urgentring.locationshare.channel.ServerSendLogic
+import com.dndbypass.urgentring.backend.BackendConfig
+import com.dndbypass.urgentring.backend.Tier
+import com.dndbypass.urgentring.billing.MembershipLogic
+import com.dndbypass.urgentring.billing.PlanCatalog
+import com.dndbypass.urgentring.billing.TierRepository
 import com.dndbypass.urgentring.permissions.PermissionsHelper
 import com.dndbypass.urgentring.ui.common.OnResumeEffect
+import com.dndbypass.urgentring.ui.plans.PlanBadge
+import com.dndbypass.urgentring.ui.plans.planNameRes
 
 /** What to do once the location disclosure has been accepted. */
 private enum class PendingLocationStep { ENABLE, FOREGROUND, BACKGROUND }
@@ -70,19 +96,36 @@ private data class LocationShareChecks(
     val phoneState: Boolean,
     val notifications: Boolean,
     val callScreeningRole: Boolean,
-    val contacts: Boolean
+    val contacts: Boolean,
+    val sendSms: Boolean
 )
 
 private class Requirement(val text: String, val actionLabel: String, val action: () -> Unit)
 
 @Composable
-fun LocationShareScreen(onBack: () -> Unit, viewModel: LocationShareViewModel = viewModel()) {
+fun LocationShareScreen(
+    onBack: () -> Unit,
+    onOpenFamily: () -> Unit = {},
+    onOpenPlans: () -> Unit = {},
+    viewModel: LocationShareViewModel = viewModel()
+) {
     val context = LocalContext.current
+    // Read so the channel list recomposes when the plan or the Telegram link changes.
+    val membership by TierRepository.get(context).state.collectAsState()
+    val tier = MembershipLogic.effectiveTier(membership, System.currentTimeMillis())
+    val serverConfigured = BackendConfig.get(context).isConfigured
+    // Caller waiting for the server-channel consent dialog (WhatsApp / Telegram automatic).
+    var serverConsent by remember { mutableStateOf<Pair<LocationShareContact, LocationChannelType>?>(null) }
     val enabled by viewModel.enabled.collectAsState()
     val smsEnabled by viewModel.smsEnabled.collectAsState()
     val whatsAppEnabled by viewModel.whatsAppEnabled.collectAsState()
     val disclosureAccepted by viewModel.disclosureAccepted.collectAsState()
+    val consentAnyVersion by viewModel.consentAnyVersion.collectAsState()
+    val consentOutdated by viewModel.consentOutdated.collectAsState()
+    val senderName by viewModel.senderName.collectAsState()
     val contacts by viewModel.contacts.collectAsState()
+    // Read here so the caller cards recompose when a pairing is added or removed.
+    val familyPairings by viewModel.familyPairings.collectAsState()
     var refreshTick by remember { mutableIntStateOf(0) }
     var manualNumber by remember { mutableStateOf("") }
     var numberError by remember { mutableStateOf(false) }
@@ -91,6 +134,18 @@ fun LocationShareScreen(onBack: () -> Unit, viewModel: LocationShareViewModel = 
     var pendingStep by remember { mutableStateOf<PendingLocationStep?>(null) }
     var enableWhenLocationGranted by remember { mutableStateOf(false) }
     var notificationsAsked by remember { mutableStateOf(false) }
+    // Edited locally so typing isn't disturbed by the DataStore round trip.
+    var senderNameField by rememberSaveable { mutableStateOf<String?>(null) }
+    // Caller waiting for the automatic-text consent dialog / the SEND_SMS permission result.
+    var autoSmsContact by remember { mutableStateOf<LocationShareContact?>(null) }
+    var autoSmsAwaitingPermission by remember { mutableStateOf<LocationShareContact?>(null) }
+
+    val msgSettingsFailed = stringResource(R.string.location_share_settings_failed)
+    val msgNoNumber = stringResource(R.string.location_share_no_number)
+    val msgUnusableNumber = stringResource(R.string.location_share_unusable_number)
+    val msgNoContactsApp = stringResource(R.string.location_share_no_contacts_app)
+    val msgSmsDenied = stringResource(R.string.auto_sms_permission_denied)
+    val msgKeepOne = stringResource(R.string.location_share_keep_one)
 
     fun granted(permission: String) =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
@@ -102,7 +157,8 @@ fun LocationShareScreen(onBack: () -> Unit, viewModel: LocationShareViewModel = 
         phoneState = granted(Manifest.permission.READ_PHONE_STATE),
         notifications = LocationShareManager.promptsAllowed(context),
         callScreeningRole = PermissionsHelper.isCallScreeningRoleHeld(context),
-        contacts = granted(Manifest.permission.READ_CONTACTS)
+        contacts = granted(Manifest.permission.READ_CONTACTS),
+        sendSms = SmsLocationChannel.hasSendSmsPermission(context)
     )
 
     // Everything that must be in place before the master switch may turn on.
@@ -125,6 +181,19 @@ fun LocationShareScreen(onBack: () -> Unit, viewModel: LocationShareViewModel = 
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refreshTick++ }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refreshTick++ }
     val settingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refreshTick++ }
+    val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        refreshTick++
+        val contact = autoSmsAwaitingPermission
+        autoSmsAwaitingPermission = null
+        if (contact != null) {
+            if (ok) {
+                viewModel.setChannel(contact, LocationChannelType.AUTO_SMS, true)
+                pickerMessage = null
+            } else {
+                pickerMessage = msgSmsDenied
+            }
+        }
+    }
 
     fun launchSettings(intent: Intent) {
         try {
@@ -133,7 +202,7 @@ fun LocationShareScreen(onBack: () -> Unit, viewModel: LocationShareViewModel = 
             try {
                 settingsLauncher.launch(PermissionsHelper.appInfoIntent(context))
             } catch (e2: ActivityNotFoundException) {
-                pickerMessage = "Couldn't open settings on this phone"
+                pickerMessage = msgSettingsFailed
             }
         }
     }
@@ -173,13 +242,38 @@ fun LocationShareScreen(onBack: () -> Unit, viewModel: LocationShareViewModel = 
         }
     }
 
+    fun onChannelToggle(contact: LocationShareContact, type: LocationChannelType, on: Boolean) {
+        if (on && type.automatic && !disclosureAccepted) {
+            // Automatic sending needs the current disclosure (an older acceptance didn't cover it).
+            pendingStep = null
+            showDisclosure = true
+            return
+        }
+        if (on && !ChannelGates.current.isAllowed(type)) {
+            // Locked by the plan: show what unlocks it instead of ticking.
+            onOpenPlans()
+            return
+        }
+        if (on && type == LocationChannelType.AUTO_SMS) {
+            // Explicit per-caller consent first; the SEND_SMS request (if needed) comes after it.
+            autoSmsContact = contact
+            return
+        }
+        if (on && type in SERVER_CHANNEL_TYPES) {
+            // Says what goes to the server, and from which number, before it is switched on.
+            serverConsent = contact to type
+            return
+        }
+        if (!viewModel.setChannel(contact, type, on)) pickerMessage = msgKeepOne
+    }
+
     val phonePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data ?: return@rememberLauncherForActivityResult
         val (name, number) = resolvePickedPhone(context, uri)
         pickerMessage = if (number.isNullOrBlank()) {
-            "That contact has no phone number"
+            msgNoNumber
         } else if (!viewModel.addContact(name, number)) {
-            "That number can't be used"
+            msgUnusableNumber
         } else {
             null
         }
@@ -205,24 +299,83 @@ fun LocationShareScreen(onBack: () -> Unit, viewModel: LocationShareViewModel = 
         )
     }
 
+    // Accepted an older disclosure (v0.2.0: tap-to-send only) and sharing is on: show the
+    // updated one once on opening, since automatic sending is a new use of location. Tap-to-send
+    // keeps working until then; automatic channels stay off.
+    var outdatedConsentShown by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(enabled, consentOutdated) {
+        if (enabled && consentOutdated && !outdatedConsentShown) {
+            outdatedConsentShown = true
+            pendingStep = null
+            showDisclosure = true
+        }
+    }
+
     // Also re-read on every resume: the user may change permissions, notifications or the call
     // screening app in system settings and come back with Back.
     OnResumeEffect { refreshTick++ }
     val checks = remember(refreshTick) { readChecks() }
+
+    autoSmsContact?.let { contact ->
+        AutoSmsConsentDialog(
+            callerName = contact.displayName ?: contact.normalizedNumber,
+            callerNumber = contact.normalizedNumber,
+            windowMinutes = AutoSendRateLimiter.PER_CALLER_WINDOW_MINUTES,
+            needsPermission = !checks.sendSms,
+            needsBackgroundLocation = !checks.backgroundLocation,
+            onContinue = {
+                autoSmsContact = null
+                if (SmsLocationChannel.hasSendSmsPermission(context)) {
+                    viewModel.setChannel(contact, LocationChannelType.AUTO_SMS, true)
+                } else {
+                    autoSmsAwaitingPermission = contact
+                    smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                }
+            },
+            onCancel = { autoSmsContact = null }
+        )
+    }
+
+    serverConsent?.let { (contact, type) ->
+        ServerChannelConsentDialog(
+            callerName = contact.displayName ?: contact.normalizedNumber,
+            callerNumber = contact.normalizedNumber,
+            telegram = type == LocationChannelType.TELEGRAM_SERVER,
+            pro = tier.includes(Tier.PRO),
+            senderName = senderName.trim().ifEmpty { stringResource(R.string.location_share_sender_example_name) },
+            windowMinutes = AutoSendRateLimiter.PER_CALLER_WINDOW_MINUTES,
+            onContinue = {
+                serverConsent = null
+                if (!viewModel.setChannel(contact, type, true)) pickerMessage = msgKeepOne
+            },
+            onCancel = { serverConsent = null }
+        )
+    }
+
+    val labelReview = stringResource(R.string.location_share_action_review)
+    val labelAllow = stringResource(R.string.location_share_action_allow)
+    val labelSet = stringResource(R.string.location_share_action_set)
+    val reqDisclosure = stringResource(R.string.location_share_req_disclosure)
+    val reqLocation = stringResource(R.string.location_share_req_location)
+    val reqPhone = stringResource(R.string.location_share_req_phone_state)
+    val reqNotifications = stringResource(R.string.location_share_req_notifications)
+    val reqContacts = stringResource(R.string.location_share_req_contacts)
+    val reqRole = stringResource(R.string.location_share_req_role)
+    val reqComposer = stringResource(R.string.location_share_req_composer)
     val missing = buildList {
         if (!disclosureAccepted) {
-            add(Requirement("Accept the location disclosure", "Review") { withDisclosure(PendingLocationStep.FOREGROUND) })
+            add(Requirement(reqDisclosure, labelReview) { withDisclosure(PendingLocationStep.FOREGROUND) })
         }
         if (!checks.location) {
-            add(Requirement("Allow location", "Allow") { withDisclosure(PendingLocationStep.FOREGROUND) })
+            add(Requirement(reqLocation, labelAllow) { withDisclosure(PendingLocationStep.FOREGROUND) })
         }
         if (!checks.phoneState) {
-            add(Requirement("Allow detecting missed calls", "Allow") {
+            add(Requirement(reqPhone, labelAllow) {
                 permissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
             })
         }
         if (!checks.notifications) {
-            add(Requirement("Allow notifications (the prompt is a notification)", "Allow") {
+            add(Requirement(reqNotifications, labelAllow) {
                 requestNotifications(
                     context,
                     notificationsAsked,
@@ -235,18 +388,18 @@ fun LocationShareScreen(onBack: () -> Unit, viewModel: LocationShareViewModel = 
         if (!checks.contacts) {
             // Without it Android doesn't let the app screen calls from saved contacts, so callers
             // picked from contacts would never get a prompt.
-            add(Requirement("Allow contacts access (needed for callers saved in your contacts)", "Allow") {
+            add(Requirement(reqContacts, labelAllow) {
                 permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
             })
         }
         if (!checks.callScreeningRole) {
-            add(Requirement("Set Urgent Ring as your call screening app", "Set") {
+            add(Requirement(reqRole, labelSet) {
                 runCatching { PermissionsHelper.requestCallScreeningRoleIntent(context) }.getOrNull()
                     ?.let { launchSettings(it) }
             })
         }
         if (!smsEnabled && !whatsAppEnabled) {
-            add(Requirement("Choose SMS or WhatsApp under \"How to send\"", "") {})
+            add(Requirement(reqComposer, "") {})
         }
     }
     val ready = missing.isEmpty()
@@ -254,9 +407,11 @@ fun LocationShareScreen(onBack: () -> Unit, viewModel: LocationShareViewModel = 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Location sharing") },
+                title = { Text(stringResource(R.string.location_share_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.location_share_back))
+                    }
                 }
             )
         }
@@ -287,28 +442,32 @@ fun LocationShareScreen(onBack: () -> Unit, viewModel: LocationShareViewModel = 
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Offer to share my location after missed calls", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.location_share_switch_title), style = MaterialTheme.typography.titleMedium)
                             Text(
-                                when {
-                                    enabled && ready -> "On — you'll get a tap-to-send prompt"
-                                    enabled -> "On, but not ready — see below"
-                                    else -> "Off"
-                                },
+                                stringResource(
+                                    when {
+                                        enabled && ready -> R.string.location_share_state_on_ready
+                                        enabled -> R.string.location_share_state_on_not_ready
+                                        else -> R.string.location_share_state_off
+                                    }
+                                ),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
                         Switch(checked = enabled, onCheckedChange = null)
                     }
                     Text(
-                        "When you miss a call from someone listed below, Urgent Ring shows a notification. " +
-                            "Tap it to open your messaging app (SMS or WhatsApp) with your current location " +
-                            "filled in as a map link. Nothing is sent until you press Send yourself. You get " +
-                            "at most one prompt per caller every 15 minutes. Declining a call from your phone's " +
-                            "call screen counts as missing it.",
+                        stringResource(
+                            if (SmsLocationChannel.availableInBuild) R.string.location_share_intro else R.string.location_share_intro_no_sms
+                        ),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        "Caller ID can be faked, so only add people you trust.",
+                        stringResource(R.string.location_share_limits, AutoSendRateLimiter.PER_CALLER_WINDOW_MINUTES, ChannelSelector.MIN_RING_MILLIS / 1000),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        stringResource(R.string.location_share_caller_id_warning),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -322,7 +481,9 @@ fun LocationShareScreen(onBack: () -> Unit, viewModel: LocationShareViewModel = 
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            if (enabled) "Not ready yet" else "To turn this on",
+                            stringResource(
+                                if (enabled) R.string.location_share_not_ready_title else R.string.location_share_to_turn_on_title
+                            ),
                             style = MaterialTheme.typography.titleMedium
                         )
                         missing.forEach { requirement ->
@@ -334,50 +495,167 @@ fun LocationShareScreen(onBack: () -> Unit, viewModel: LocationShareViewModel = 
                             }
                         }
                         if (contacts.isEmpty()) {
-                            Text(
-                                "• Add at least one caller below (nobody gets a prompt until you do)",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
+                            Text(stringResource(R.string.location_share_req_add_caller), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
             }
 
-            SectionTitle("How to send")
-            ToggleRow("Text message (SMS)", smsEnabled, viewModel::setSmsEnabled)
-            ToggleRow("WhatsApp", whatsAppEnabled, viewModel::setWhatsAppEnabled)
+            SectionTitle(stringResource(R.string.channel_family_push))
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.location_share_family_desc), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (familyPairings.isEmpty()) {
+                            stringResource(R.string.location_share_family_none)
+                        } else {
+                            pluralStringResource(R.plurals.location_share_family_count, familyPairings.size, familyPairings.size)
+                        },
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    OutlinedButton(onClick = onOpenFamily, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.location_share_family_open))
+                    }
+                }
+            }
 
-            SectionTitle("Permissions")
-            PermissionRow(
-                title = "Location",
-                description = "Needed to find where you are when you tap the prompt. Approximate location works too.",
-                status = when {
-                    checks.preciseLocation -> "Granted (precise)"
-                    checks.location -> "Granted (approximate)"
-                    else -> "Not granted"
+            if (serverConfigured) {
+                SectionTitle(stringResource(R.string.location_share_server_section))
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PlanBadge(tier)
+                        Text(stringResource(R.string.location_share_server_desc), style = MaterialTheme.typography.bodyMedium)
+                        OutlinedButton(onClick = onOpenPlans, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.location_share_server_open))
+                        }
+                    }
+                }
+            }
+
+            SectionTitle(stringResource(R.string.location_share_callers_section))
+            if (contacts.isEmpty()) {
+                Text(stringResource(R.string.location_share_no_callers), style = MaterialTheme.typography.bodyMedium)
+            }
+            val senderNameOk = ServerSendLogic.isValidSenderName(senderNameField ?: senderName)
+            contacts.forEach { contact ->
+                ContactCard(
+                    contact = contact,
+                    checks = checks,
+                    availability = { type ->
+                        val state = LocationChannelRegistry.availability(context, type, contact.normalizedNumber)
+                        // The server needs a valid sender name: say so on the caller instead of failing later.
+                        if (type in SERVER_CHANNEL_TYPES && state == ChannelAvailability.Available && !senderNameOk) {
+                            ChannelAvailability.NeedsSetup(SetupReason.SENDER_NAME)
+                        } else {
+                            state
+                        }
+                    },
+                    onToggle = { type, on -> onChannelToggle(contact, type, on) },
+                    onRemove = { viewModel.remove(contact) }
+                )
+            }
+            pickerMessage?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            }
+
+            OutlinedButton(
+                onClick = {
+                    // Picking a phone number row lets the user choose which of the contact's numbers
+                    // to use, and grants temporary read access to just that row (no contacts permission).
+                    val pick = Intent(Intent.ACTION_PICK).setType(ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE)
+                    try {
+                        phonePicker.launch(pick)
+                    } catch (e: ActivityNotFoundException) {
+                        pickerMessage = msgNoContactsApp
+                    }
                 },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.location_share_add_from_contacts)) }
+
+            OutlinedTextField(
+                value = manualNumber,
+                onValueChange = {
+                    manualNumber = it
+                    numberError = false
+                },
+                label = { Text(stringResource(R.string.location_share_type_number)) },
+                isError = numberError,
+                supportingText = if (numberError) ({ Text(stringResource(R.string.location_share_invalid_number)) }) else null,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = {
+                    if (viewModel.addContact(null, manualNumber)) manualNumber = "" else numberError = true
+                },
+                enabled = manualNumber.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.location_share_add_number)) }
+
+            SectionTitle(stringResource(R.string.location_share_sender_section))
+            val shownName = senderNameField ?: senderName
+            val serverChannelsInUse = contacts.any { c -> ChannelSetCodec.decode(c.channels).any { it in SERVER_CHANNEL_TYPES } }
+            OutlinedTextField(
+                value = shownName,
+                onValueChange = {
+                    val trimmed = it.take(SettingsRepository.MAX_SENDER_NAME_LENGTH)
+                    senderNameField = trimmed
+                    viewModel.setSenderName(trimmed)
+                },
+                singleLine = true,
+                label = { Text(stringResource(R.string.location_share_sender_label)) },
+                isError = serverChannelsInUse && !ServerSendLogic.isValidSenderName(shownName),
+                supportingText = {
+                    if (serverChannelsInUse && !ServerSendLogic.isValidSenderName(shownName)) {
+                        Text(stringResource(R.string.location_share_sender_invalid))
+                    } else {
+                        Text(
+                            stringResource(
+                                R.string.location_share_sender_help,
+                                shownName.trim().ifEmpty { stringResource(R.string.location_share_sender_example_name) }
+                            )
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            SectionTitle(stringResource(R.string.location_share_composer_section))
+            ToggleRow(stringResource(R.string.location_share_composer_sms), smsEnabled, viewModel::setSmsEnabled)
+            ToggleRow(stringResource(R.string.location_share_composer_whatsapp), whatsAppEnabled, viewModel::setWhatsAppEnabled)
+
+            SectionTitle(stringResource(R.string.location_share_permissions_section))
+            PermissionRow(
+                title = stringResource(R.string.location_share_perm_location_title),
+                description = stringResource(R.string.location_share_perm_location_desc),
+                status = stringResource(
+                    when {
+                        checks.preciseLocation -> R.string.location_share_perm_granted_precise
+                        checks.location -> R.string.location_share_perm_granted_approx
+                        else -> R.string.location_share_perm_not_granted
+                    }
+                ),
                 buttonLabel = when {
                     checks.preciseLocation -> null
-                    checks.location -> "Use precise"
-                    else -> "Grant"
+                    checks.location -> stringResource(R.string.location_share_perm_use_precise)
+                    else -> stringResource(R.string.location_share_action_grant)
                 },
                 onClick = { withDisclosure(PendingLocationStep.FOREGROUND) }
             )
             PermissionRow(
-                title = "Location, all the time (optional)",
-                description = "Lets Urgent Ring look up your location as soon as a call is missed, even when " +
-                    "the app is closed or not in use, so the message is ready when you tap. Without it, your " +
-                    "location is found when you tap the prompt. Choose \"Allow all the time\". Grant Location first.",
-                status = if (checks.backgroundLocation) "Granted" else "Not granted",
-                buttonLabel = if (checks.backgroundLocation) null else "Grant",
+                title = stringResource(R.string.location_share_perm_background_title),
+                description = stringResource(R.string.location_share_perm_background_desc),
+                status = grantedText(checks.backgroundLocation),
+                buttonLabel = if (checks.backgroundLocation) null else stringResource(R.string.location_share_action_grant),
                 enabled = checks.location,
                 onClick = { withDisclosure(PendingLocationStep.BACKGROUND) }
             )
             PermissionRow(
-                title = "Notifications",
-                description = "Needed to show the \"tap to send your location\" prompt after a missed call.",
-                status = if (checks.notifications) "Allowed" else "Blocked",
-                buttonLabel = if (checks.notifications) null else "Allow",
+                title = stringResource(R.string.location_share_perm_notifications_title),
+                description = stringResource(R.string.location_share_perm_notifications_desc),
+                status = stringResource(
+                    if (checks.notifications) R.string.location_share_perm_allowed else R.string.location_share_perm_blocked
+                ),
+                buttonLabel = if (checks.notifications) null else labelAllow,
                 onClick = {
                     requestNotifications(
                         context,
@@ -389,73 +667,42 @@ fun LocationShareScreen(onBack: () -> Unit, viewModel: LocationShareViewModel = 
                 }
             )
             PermissionRow(
-                title = "Detect missed calls",
-                description = "Lets Urgent Ring tell a missed call from an answered one.",
-                status = if (checks.phoneState) "Granted" else "Not granted",
-                buttonLabel = if (checks.phoneState) null else "Grant",
+                title = stringResource(R.string.location_share_perm_phone_title),
+                description = stringResource(R.string.location_share_perm_phone_desc),
+                status = grantedText(checks.phoneState),
+                buttonLabel = if (checks.phoneState) null else stringResource(R.string.location_share_action_grant),
                 onClick = { permissionLauncher.launch(Manifest.permission.READ_PHONE_STATE) }
             )
-            if (disclosureAccepted) {
+            // SEND_SMS is only requested from a caller's "Automatic text message" consent dialog,
+            // so it is always tied to a specific person the user chose.
+            if (SmsLocationChannel.availableInBuild) {
+                PermissionRow(
+                    title = stringResource(R.string.location_share_perm_sms_title),
+                    description = stringResource(R.string.location_share_perm_sms_desc),
+                    status = grantedText(checks.sendSms),
+                    buttonLabel = null,
+                    onClick = {}
+                )
+            }
+            if (consentAnyVersion) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        "You agreed to the location disclosure. Withdrawing turns location sharing off; to remove " +
-                            "location access completely, also turn off Location for Urgent Ring in system settings.",
+                        stringResource(R.string.location_share_withdraw_info),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    TextButton(onClick = { viewModel.withdrawDisclosure() }) { Text("Withdraw location consent") }
+                    TextButton(onClick = { viewModel.withdrawDisclosure() }) {
+                        Text(stringResource(R.string.location_share_withdraw))
+                    }
                 }
             }
-
-            SectionTitle("Selected callers")
-            if (contacts.isEmpty()) {
-                Text(
-                    "No one yet. Nobody is offered your location until you add them here.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            contacts.forEach { contact ->
-                ContactRow(contact = contact, onRemove = { viewModel.remove(contact) })
-            }
-
-            OutlinedButton(
-                onClick = {
-                    // Picking a phone number row lets the user choose which of the contact's numbers
-                    // to use, and grants temporary read access to just that row (no contacts permission).
-                    val pick = Intent(Intent.ACTION_PICK).setType(ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE)
-                    try {
-                        phonePicker.launch(pick)
-                    } catch (e: ActivityNotFoundException) {
-                        pickerMessage = "No contacts app found — type the number below instead"
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Add from contacts") }
-            pickerMessage?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            }
-
-            OutlinedTextField(
-                value = manualNumber,
-                onValueChange = {
-                    manualNumber = it
-                    numberError = false
-                },
-                label = { Text("Or type a phone number") },
-                isError = numberError,
-                supportingText = if (numberError) ({ Text("Enter a valid phone number") }) else null,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = {
-                    if (viewModel.addContact(null, manualNumber)) manualNumber = "" else numberError = true
-                },
-                enabled = manualNumber.isNotBlank(),
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Add number") }
         }
     }
 }
+
+@Composable
+private fun grantedText(granted: Boolean): String =
+    stringResource(if (granted) R.string.location_share_perm_granted else R.string.location_share_perm_not_granted)
 
 /** Android 13+: ask once in-app; after that (or on older versions) open the app's notification settings. */
 private fun requestNotifications(
@@ -478,7 +725,7 @@ private fun requestNotifications(
 }
 
 /** Reads the name and number of a row picked with Phone.CONTENT_TYPE. */
-private fun resolvePickedPhone(context: Context, uri: Uri): Pair<String?, String?> = try {
+internal fun resolvePickedPhone(context: Context, uri: Uri): Pair<String?, String?> = try {
     context.contentResolver.query(
         uri,
         arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
@@ -542,31 +789,143 @@ private fun PermissionRow(
     }
 }
 
+@StringRes
+private fun channelTitle(type: LocationChannelType): Int = when (type) {
+    LocationChannelType.FAMILY_PUSH -> R.string.channel_family_push
+    LocationChannelType.AUTO_SMS -> R.string.channel_auto_sms
+    LocationChannelType.WHATSAPP_SERVER -> R.string.channel_whatsapp_auto
+    LocationChannelType.TELEGRAM_SERVER -> R.string.channel_telegram
+    LocationChannelType.TAP_TO_SEND -> R.string.channel_tap_to_send
+}
+
 @Composable
-private fun ContactRow(contact: LocationShareContact, onRemove: () -> Unit) {
+private fun ContactCard(
+    contact: LocationShareContact,
+    checks: LocationShareChecks,
+    availability: (LocationChannelType) -> ChannelAvailability,
+    onToggle: (LocationChannelType, Boolean) -> Unit,
+    onRemove: () -> Unit
+) {
+    val label = contact.displayName ?: contact.normalizedNumber
+    val selected = ChannelSetCodec.decode(contact.channels)
     Card(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(contact.displayName ?: contact.normalizedNumber, style = MaterialTheme.typography.titleMedium)
-                if (contact.displayName != null) {
-                    Text(contact.normalizedNumber, style = MaterialTheme.typography.bodyMedium)
+        Column(modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.titleMedium)
+                    if (contact.displayName != null) {
+                        Text(contact.normalizedNumber, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text(
+                        if (contact.lastSentMillis > 0) {
+                            stringResource(
+                                R.string.location_share_last_prompted,
+                                DateUtils.getRelativeTimeSpanString(
+                                    contact.lastSentMillis,
+                                    System.currentTimeMillis(),
+                                    DateUtils.MINUTE_IN_MILLIS
+                                ).toString()
+                            )
+                        } else {
+                            stringResource(R.string.location_share_not_prompted)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                Text(
-                    if (contact.lastSentMillis > 0) {
-                        "Last prompted " + DateUtils.getRelativeTimeSpanString(
-                            contact.lastSentMillis,
-                            System.currentTimeMillis(),
-                            DateUtils.MINUTE_IN_MILLIS
-                        )
-                    } else {
-                        "Not prompted yet"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                IconButton(onClick = onRemove) {
+                    Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.location_share_remove, label))
+                }
+            }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp, horizontal = 0.dp))
+            Text(stringResource(R.string.location_share_send_by), style = MaterialTheme.typography.labelLarge)
+            LocationChannelType.entries.forEach { type ->
+                val isSelected = type in selected
+                val allowed = ChannelGates.current.isAllowed(type)
+                val state = availability(type)
+                // Channels not in this version aren't listed at all (unless somehow selected).
+                if (state == ChannelAvailability.ComingSoon && !isSelected) return@forEach
+                // Unavailable channels can still be unticked if they were selected earlier. A channel
+                // locked by the plan stays tappable: the tap opens Plans (see onChannelToggle).
+                val canTick = !allowed || when (state) {
+                    ChannelAvailability.ComingSoon -> false
+                    is ChannelAvailability.NeedsSetup ->
+                        type == LocationChannelType.AUTO_SMS && state.reason == SetupReason.SMS_PERMISSION
+                    ChannelAvailability.Available -> true
+                }
+                val hint: String? = when {
+                    !allowed -> stringResource(
+                        R.string.channel_needs_plan,
+                        stringResource(planNameRes(PlanCatalog.requiredTier(type)))
+                    )
+                    state == ChannelAvailability.ComingSoon -> stringResource(R.string.channel_coming_soon)
+                    state is ChannelAvailability.NeedsSetup -> stringResource(
+                        when (state.reason) {
+                            SetupReason.NOT_PAIRED -> R.string.channel_family_push_needs_pairing
+                            SetupReason.NO_TELEPHONY -> R.string.channel_auto_sms_no_telephony
+                            SetupReason.SMS_PERMISSION ->
+                                if (isSelected) R.string.channel_auto_sms_needs_permission else R.string.channel_auto_sms_desc
+                            SetupReason.TELEGRAM_NOT_LINKED -> R.string.channel_telegram_needs_link
+                            SetupReason.SENDER_NAME -> R.string.channel_needs_sender_name
+                            SetupReason.NUMBER_FORMAT -> R.string.channel_needs_e164
+                        }
+                    )
+                    type.automatic && isSelected && !checks.backgroundLocation ->
+                        stringResource(R.string.channel_auto_sms_needs_background)
+                    type == LocationChannelType.AUTO_SMS -> stringResource(R.string.channel_auto_sms_desc)
+                    type == LocationChannelType.FAMILY_PUSH -> stringResource(R.string.channel_family_push_desc)
+                    type == LocationChannelType.WHATSAPP_SERVER -> stringResource(R.string.channel_whatsapp_auto_desc)
+                    type == LocationChannelType.TELEGRAM_SERVER -> stringResource(R.string.channel_telegram_desc)
+                    type == LocationChannelType.TAP_TO_SEND -> stringResource(R.string.channel_tap_to_send_desc)
+                    else -> null
+                }
+                // Selected but won't be used as things stand: highlight why.
+                val warn = isSelected &&
+                    (!allowed || state is ChannelAvailability.NeedsSetup || (type.automatic && !checks.backgroundLocation))
+                ChannelRow(
+                    title = stringResource(channelTitle(type)),
+                    hint = hint,
+                    warn = warn,
+                    checked = isSelected,
+                    enabled = canTick || isSelected,
+                    onChange = { onToggle(type, it) }
                 )
             }
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Filled.Delete, contentDescription = "Remove ${contact.displayName ?: contact.normalizedNumber}")
+        }
+    }
+}
+
+private val SERVER_CHANNEL_TYPES = setOf(LocationChannelType.WHATSAPP_SERVER, LocationChannelType.TELEGRAM_SERVER)
+
+@Composable
+private fun ChannelRow(
+    title: String,
+    hint: String?,
+    warn: Boolean,
+    checked: Boolean,
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        Column(modifier = Modifier.weight(1f).padding(start = 8.dp, end = 8.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (hint != null) {
+                Text(
+                    hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

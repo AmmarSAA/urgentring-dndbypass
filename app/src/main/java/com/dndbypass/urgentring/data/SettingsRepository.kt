@@ -4,7 +4,10 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.dndbypass.urgentring.tile.UrgentRingTileService
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -21,6 +24,13 @@ class SettingsRepository(private val context: Context) {
     private val locationShareWhatsAppKey = booleanPreferencesKey("location_share_whatsapp")
     private val countWithheldCallersKey = booleanPreferencesKey("count_withheld_callers")
     private val locationDisclosureAcceptedKey = booleanPreferencesKey("location_disclosure_accepted")
+    private val locationDisclosureVersionKey = intPreferencesKey("location_disclosure_version")
+    private val qsTileAddedKey = booleanPreferencesKey("qs_tile_added")
+    private val qsTilePromptDismissedKey = booleanPreferencesKey("qs_tile_prompt_dismissed")
+    private val whatsAppCallsEnabledKey = booleanPreferencesKey("whatsapp_calls_enabled")
+    private val locationSenderNameKey = stringPreferencesKey("location_sender_name")
+    private val familyServerKey = stringPreferencesKey("family_server_url")
+    private val familyDeviceIdKey = stringPreferencesKey("family_device_id")
 
     // A corrupt/unreadable preferences file falls back to defaults instead of crashing.
     private val prefs = context.dataStore.data.catch { e ->
@@ -29,8 +39,35 @@ class SettingsRepository(private val context: Context) {
 
     val featureEnabled: Flow<Boolean> = prefs.map { it[featureEnabledKey] ?: false }
 
+    // Every writer goes through here (Dashboard switch, role-grant auto-enable, the Quick
+    // Settings tile), so this is the one place that keeps the tile in sync.
     suspend fun setFeatureEnabled(enabled: Boolean) {
         context.dataStore.edit { it[featureEnabledKey] = enabled }
+        UrgentRingTileService.requestUpdate(context)
+    }
+
+    // Whether the Quick Settings tile is in the user's panel (written by the tile service and by
+    // the Dashboard's add-tile request result), and whether the user hid the add-tile prompt.
+    val qsTileAdded: Flow<Boolean> = prefs.map { it[qsTileAddedKey] ?: false }
+
+    suspend fun setQsTileAdded(added: Boolean) {
+        context.dataStore.edit { it[qsTileAddedKey] = added }
+    }
+
+    val qsTilePromptDismissed: Flow<Boolean> = prefs.map { it[qsTilePromptDismissedKey] ?: false }
+
+    suspend fun setQsTilePromptDismissed(dismissed: Boolean) {
+        context.dataStore.edit { it[qsTilePromptDismissedKey] = dismissed }
+    }
+
+    // WhatsApp calls ringing through is opt-in (off by default): it needs Notification access,
+    // which is only requested after the in-app disclosure. Also gated by [featureEnabled].
+    val whatsAppCallsEnabled: Flow<Boolean> = prefs.map { it[whatsAppCallsEnabledKey] ?: false }
+
+    suspend fun setWhatsAppCallsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[whatsAppCallsEnabledKey] = enabled }
+        // The tile's "WhatsApp calls only" / "Needs setup" depends on this switch too.
+        UrgentRingTileService.requestUpdate(context)
     }
 
     val onboardingCompleted: Flow<Boolean> = prefs.map { it[onboardingCompletedKey] ?: false }
@@ -76,19 +113,91 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun countWithheldCallersNow(): Boolean = countWithheldCallers.first()
 
-    // Whether the user accepted the prominent location disclosure. Location permissions must
-    // not be requested, and location sharing must not be enabled, until this is true.
-    val locationDisclosureAccepted: Flow<Boolean> = prefs.map { it[locationDisclosureAcceptedKey] ?: false }
+    // Whether the user accepted the CURRENT prominent location disclosure. Location permissions
+    // must not be requested, and location sharing must not be enabled, until this is true. An
+    // acceptance of an older version (v0.2.0 said nothing is sent automatically) counts as not
+    // accepted here, so the screens show the new disclosure again; see [locationConsentAnyVersion].
+    val locationDisclosureAccepted: Flow<Boolean> = prefs.map {
+        (it[locationDisclosureAcceptedKey] ?: false) &&
+            (it[locationDisclosureVersionKey] ?: LEGACY_DISCLOSURE_VERSION) >= LOCATION_DISCLOSURE_VERSION
+    }
 
-    // Withdrawing acceptance also switches location sharing off.
+    /**
+     * Accepted any version of the disclosure. Enough for tap-to-send (the user sends each message
+     * themselves, as the old disclosure described) and for showing "Withdraw consent"; automatic
+     * sending needs [locationDisclosureAccepted].
+     */
+    val locationConsentAnyVersion: Flow<Boolean> = prefs.map { it[locationDisclosureAcceptedKey] ?: false }
+
+    /** Accepted only an older disclosure: the screens ask again before any automatic sending. */
+    val locationConsentOutdated: Flow<Boolean> = prefs.map {
+        (it[locationDisclosureAcceptedKey] ?: false) &&
+            (it[locationDisclosureVersionKey] ?: LEGACY_DISCLOSURE_VERSION) < LOCATION_DISCLOSURE_VERSION
+    }
+
+    // Accepting records the current version. Withdrawing also switches location sharing off.
     suspend fun setLocationDisclosureAccepted(accepted: Boolean) {
         context.dataStore.edit {
             it[locationDisclosureAcceptedKey] = accepted
-            if (!accepted) it[locationShareEnabledKey] = false
+            if (accepted) {
+                it[locationDisclosureVersionKey] = LOCATION_DISCLOSURE_VERSION
+            } else {
+                it.remove(locationDisclosureVersionKey)
+                it[locationShareEnabledKey] = false
+            }
         }
     }
 
+    /** The current disclosure (which covers automatic sending) was accepted. */
     suspend fun locationDisclosureAcceptedNow(): Boolean = locationDisclosureAccepted.first()
 
     suspend fun locationShareEnabledNow(): Boolean = locationShareEnabled.first()
+
+    // The name automatic location messages start with ("Sam missed your call. ..."). Optional;
+    // the message falls back to a neutral wording when blank.
+    val locationSenderName: Flow<String> = prefs.map { it[locationSenderNameKey].orEmpty() }
+
+    suspend fun setLocationSenderName(name: String) {
+        context.dataStore.edit { it[locationSenderNameKey] = name.trim().take(MAX_SENDER_NAME_LENGTH) }
+    }
+
+    suspend fun locationSenderNameNow(): String = locationSenderName.first()
+
+    // Relay used for NEW family pairings (each pairing remembers the server it was made with).
+    val familyServer: Flow<String> = prefs.map { it[familyServerKey]?.takeIf { s -> s.isNotBlank() } ?: DEFAULT_FAMILY_SERVER }
+
+    /** Stores an already-validated https URL (see PairingInvite.normalizeServer); blank resets to ntfy.sh. */
+    suspend fun setFamilyServer(url: String) {
+        context.dataStore.edit {
+            if (url.isBlank()) it.remove(familyServerKey) else it[familyServerKey] = url
+        }
+    }
+
+    suspend fun familyServerNow(): String = familyServer.first()
+
+    /**
+     * Random id this phone puts in its family-push messages, so it can skip its own messages on
+     * a topic shared with the paired phone. Created on first use; not linked to any account.
+     */
+    suspend fun familyDeviceId(): String {
+        prefs.first()[familyDeviceIdKey]?.let { return it }
+        var id = ""
+        context.dataStore.edit {
+            id = it[familyDeviceIdKey] ?: com.dndbypass.urgentring.locationshare.family.FamilyCrypto.newId()
+            it[familyDeviceIdKey] = id
+        }
+        return id
+    }
+
+    companion object {
+        /**
+         * Bump when the location disclosure changes materially (a new use of location), so
+         * everyone is asked again. 1 = v0.2.0 (tap-to-send only), 2 = automatic sending.
+         */
+        const val LOCATION_DISCLOSURE_VERSION = 2
+        private const val LEGACY_DISCLOSURE_VERSION = 1
+
+        const val MAX_SENDER_NAME_LENGTH = 40
+        const val DEFAULT_FAMILY_SERVER = "https://ntfy.sh"
+    }
 }

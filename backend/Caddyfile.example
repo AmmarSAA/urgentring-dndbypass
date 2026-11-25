@@ -1,0 +1,13 @@
+# /etc/caddy/Caddyfile  (Caddy obtains and renews the HTTPS certificate automatically)
+# Access logging is deliberately not enabled: request URLs can carry webhook secrets and
+# client IPs are personal data. The app logs method/route/status only.
+api.example.com {
+	encode gzip
+	# Never expose /admin: the admin API listens only on 127.0.0.1:8081 inside the container.
+	@admin path /admin*
+	respond @admin 404
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy 127.0.0.1:8080
+}

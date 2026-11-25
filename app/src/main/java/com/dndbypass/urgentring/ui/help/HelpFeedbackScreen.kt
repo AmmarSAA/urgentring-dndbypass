@@ -28,7 +28,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.dndbypass.urgentring.R
 import com.dndbypass.urgentring.ui.common.PRIVACY_POLICY_URL
 
 private const val SUPPORT_EMAIL = "contact@ammarsaa.com"
@@ -82,6 +84,12 @@ fun HelpFeedbackScreen(onBack: () -> Unit) {
             ) {
                 Text("Privacy policy")
             }
+            // Descriptive use of the WhatsApp name only (WhatsApp calls ringing through); no endorsement implied.
+            Text(
+                stringResource(R.string.whatsapp_trademark_notice),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

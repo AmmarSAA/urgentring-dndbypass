@@ -45,7 +45,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Opened by tapping the missed-call location prompt (see LocationShareManager). Shows a small
  * "Finding your location…" card, gets a fresh fix while visible (a location looked up at
  * miss time is used if it's still fresh), then opens the SMS or WhatsApp composer with the
- * message filled in. The user presses Send themselves; this app never sends anything.
+ * message filled in. The user presses Send themselves; this screen never sends anything.
  */
 class ShareLocationActivity : ComponentActivity() {
     private sealed interface UiState {

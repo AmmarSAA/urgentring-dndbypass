@@ -24,6 +24,8 @@ data class ScreeningDecision(val shouldRingAudibly: Boolean, val rule: CallerRul
  * Withheld / private / unknown numbers (normalized to null) are never counted unless the
  * user turned on "Count hidden / withheld numbers"; when they are, they share one pooled
  * count under the default rule, since there is no way to tell them apart.
+ *
+ * WhatsApp calls ([recordAndEvaluateVoip]) share the rules but count under separate "wa:" keys.
  */
 class CallCounter(
     private val ruleDao: CallerRuleDao,
@@ -34,16 +36,32 @@ class CallCounter(
         if (normalizedNumber == null && !settings.countWithheldCallersNow()) {
             return ScreeningDecision(false, null, null)
         }
+        return evaluate(ruleNumberKey = normalizedNumber, countKey = normalizedNumber ?: UNKNOWN_CALLER_KEY, nowMillis)
+    }
 
-        val rule = resolveRule(normalizedNumber) ?: return ScreeningDecision(false, null, null)
+    /**
+     * Same as [recordAndEvaluate] for a WhatsApp call. The rule is looked up by the caller's
+     * normalized number ([ruleNumberKey], so per-contact rules and exclusions apply to WhatsApp
+     * too), but the call is counted under its own "wa:" [countKey], so SIM and WhatsApp calls
+     * from one person keep separate counts. A caller with no identity at all (null [countKey])
+     * is handled like a withheld SIM number: pooled, and only when hidden callers count.
+     */
+    suspend fun recordAndEvaluateVoip(ruleNumberKey: String?, countKey: String?, nowMillis: Long): ScreeningDecision {
+        if (countKey == null && !settings.countWithheldCallersNow()) {
+            return ScreeningDecision(false, null, null)
+        }
+        return evaluate(ruleNumberKey, countKey ?: WhatsAppCallLogic.UNKNOWN_COUNT_KEY, nowMillis)
+    }
+
+    private suspend fun evaluate(ruleNumberKey: String?, countKey: String, nowMillis: Long): ScreeningDecision {
+        val rule = resolveRule(ruleNumberKey) ?: return ScreeningDecision(false, null, null)
         if (!rule.enabled || rule.neverOverride) return ScreeningDecision(false, rule, null)
 
-        val key = normalizedNumber ?: UNKNOWN_CALLER_KEY
         val windowStart = nowMillis - TimeUnit.MINUTES.toMillis(rule.windowMinutes.toLong())
 
-        val eventId = eventDao.insert(CallEvent(normalizedNumber = key, timestampMillis = nowMillis, ringOverridden = false))
+        val eventId = eventDao.insert(CallEvent(normalizedNumber = countKey, timestampMillis = nowMillis, ringOverridden = false))
 
-        val countInWindow = eventDao.countInWindow(key, windowStart)
+        val countInWindow = eventDao.countInWindow(countKey, windowStart)
         val shouldRing = countInWindow >= rule.thresholdCalls
         return ScreeningDecision(shouldRingAudibly = shouldRing, rule = rule, eventId = eventId)
     }

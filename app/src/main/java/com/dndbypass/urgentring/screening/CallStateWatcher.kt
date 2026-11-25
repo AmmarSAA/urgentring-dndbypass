@@ -54,6 +54,7 @@ class CallStateWatcher(context: Context) {
     private var legacyListener: PhoneStateListener? = null
     private var onIdleCallback: (() -> Unit)? = null
     private var sawRingingState = false
+    private var offhookOnly = false
     private var generation = 0
 
     private val ringingTimeout = Runnable {
@@ -67,14 +68,25 @@ class CallStateWatcher(context: Context) {
 
     /** Replaces any previous watch; [onIdle] runs on the main thread, at most once. */
     fun waitForIdle(onIdle: () -> Unit) {
-        mainHandler.post { startWatching(onIdle) }
+        mainHandler.post { startWatching(onIdle, offhookOnlyMode = false) }
+    }
+
+    /**
+     * For an alert whose call telephony can't see (a WhatsApp call): replaces any previous watch
+     * and runs [onOffhook] (main thread, at most once) as soon as a SIM call goes OFFHOOK — the
+     * user answered or placed a phone call, so an alarm-stream alert must not play over it. No
+     * "never rang" timeout and IDLE is ignored: the WhatsApp call never makes telephony ring.
+     * The stale state reported at registration counts too: already OFFHOOK means already on a call.
+     */
+    fun waitForOffhook(onOffhook: () -> Unit) {
+        mainHandler.post { startWatching(onOffhook, offhookOnlyMode = true) }
     }
 
     fun stop() {
         mainHandler.post { stopNow() }
     }
 
-    private fun startWatching(onIdle: () -> Unit) {
+    private fun startWatching(onIdle: () -> Unit, offhookOnlyMode: Boolean) {
         // Never leave an earlier registration (from an overlapping call) behind.
         stopNow()
         if (!hasPhoneStatePermission(context)) {
@@ -83,6 +95,7 @@ class CallStateWatcher(context: Context) {
         }
 
         sawRingingState = false
+        offhookOnly = offhookOnlyMode
         onIdleCallback = onIdle
         val token = generation
         runCatching {
@@ -92,7 +105,7 @@ class CallStateWatcher(context: Context) {
                 registerLegacy(token)
             }
         }.onSuccess {
-            mainHandler.postDelayed(ringingTimeout, RINGING_TIMEOUT_MS)
+            if (!offhookOnlyMode) mainHandler.postDelayed(ringingTimeout, RINGING_TIMEOUT_MS)
         }.onFailure {
             DebugLogger.log(context, "CallStateWatcher registration FAILED: ${it.message}")
             stopNow()
@@ -102,7 +115,14 @@ class CallStateWatcher(context: Context) {
     private fun handleStateChange(token: Int, state: Int) {
         // A callback already queued for a listener we have since unregistered.
         if (token != generation || onIdleCallback == null) return
-        DebugLogger.log(context, "CallStateWatcher state=$state sawRingingState=$sawRingingState")
+        DebugLogger.log(context, "CallStateWatcher state=$state sawRingingState=$sawRingingState offhookOnly=$offhookOnly")
+        if (offhookOnly) {
+            if (state != TelephonyManager.CALL_STATE_OFFHOOK) return
+            val callback = onIdleCallback
+            stopNow()
+            callback?.invoke()
+            return
+        }
         if (state == TelephonyManager.CALL_STATE_RINGING) {
             sawRingingState = true
             mainHandler.removeCallbacks(ringingTimeout)
@@ -152,6 +172,7 @@ class CallStateWatcher(context: Context) {
         modernCallback = null
         legacyListener = null
         onIdleCallback = null
+        offhookOnly = false
         generation++
     }
 

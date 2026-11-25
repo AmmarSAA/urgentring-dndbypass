@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import com.dndbypass.urgentring.screening.WhatsAppCallListener
 
 object PermissionsHelper {
 
@@ -69,4 +71,38 @@ object PermissionsHelper {
             )
             putExtra("extra_pkgname", context.packageName)
         }
+
+    // Notification access for WhatsAppCallListener (WhatsApp calls ringing through). The user
+    // grants it on a system Settings page; it can be revoked there at any time.
+    fun isNotificationListenerEnabled(context: Context): Boolean =
+        NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+    /** Android 11+: straight to this app's Notification-access switch. */
+    fun notificationListenerDetailIntent(context: Context): Intent {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return notificationListenerSettingsIntent()
+        return Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).apply {
+            putExtra(
+                Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                WhatsAppCallListener.componentName(context).flattenToString()
+            )
+        }
+    }
+
+    /**
+     * Whether Android's "restricted settings" block can apply to this install: Android 13+ only
+     * restricts Notification access for apps not installed from an app store (sideloaded APKs).
+     * A Google Play install never hits it, so its workaround is only shown to other installs.
+     */
+    fun mayHitRestrictedSettings(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val installer = runCatching {
+            context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+        }.getOrNull()
+        return installer != PLAY_STORE_PACKAGE
+    }
+
+    private const val PLAY_STORE_PACKAGE = "com.android.vending"
+
+    /** The list of every app with Notification access. */
+    fun notificationListenerSettingsIntent(): Intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
 }

@@ -34,8 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import com.dndbypass.urgentring.R
 import com.dndbypass.urgentring.data.DebugLogger
 import com.dndbypass.urgentring.ui.theme.UrgentRingTheme
 import kotlinx.coroutines.launch
@@ -51,6 +53,12 @@ import kotlinx.coroutines.launch
  * stops — the call was answered, ended, or the safety-net timeout fired. Answer/Decline
  * stop the alert first and only act on a call that is still ringing for this alert, so a
  * stale screen can never hang up an unrelated conversation.
+ *
+ * A WhatsApp alert ([CallSource.WHATSAPP]) has no Telecom call behind it: Answer brings
+ * WhatsApp's own incoming-call screen to the front (from its call notification) so the user
+ * answers there, and Decline uses WhatsApp's own Decline action when its notification has one,
+ * else also opens WhatsApp's screen. TelecomManager is never used for them, so a WhatsApp alert
+ * can never answer or hang up a SIM call.
  *
  * The keyguard is deliberately not dismissed: requestDismissKeyguard would put the PIN
  * bouncer over this screen. setShowWhenLocked/setTurnScreenOn are enough.
@@ -81,8 +89,9 @@ class IncomingUrgentCallActivity : ComponentActivity() {
                 IncomingCallScreen(
                     callerName = alert?.callerName,
                     callerNumber = alert?.callerNumber,
-                    onAnswer = { answerCall(alert?.id) },
-                    onDecline = { declineCall(alert?.id) }
+                    isWhatsApp = alert?.source == CallSource.WHATSAPP,
+                    onAnswer = { answerCall(alert) },
+                    onDecline = { declineCall(alert) }
                 )
             }
         }
@@ -101,17 +110,28 @@ class IncomingUrgentCallActivity : ComponentActivity() {
      * (without that permission it can only stop via the buttons or the timeout).
      */
     private fun isRingingFor(alertId: Long?): Boolean {
-        if (alertId == null || AlertController.activeAlert.value?.id != alertId) return false
+        val active = AlertController.activeAlert.value
+        if (alertId == null || active?.id != alertId) return false
+        // A WhatsApp call rings for as long as its call notification is still up.
+        if (active.source == CallSource.WHATSAPP) return VoipCallTracker.isRinging(active.voipKey)
         val state = CallStateWatcher.currentCallState(this) ?: return true
         return state == TelephonyManager.CALL_STATE_RINGING
     }
 
     @SuppressLint("MissingPermission") // ANSWER_PHONE_CALLS may be denied; the SecurityException is handled
     @Suppress("DEPRECATION")
-    private fun answerCall(alertId: Long?) {
+    private fun answerCall(alert: UrgentAlert?) {
+        val alertId = alert?.id
         val ringing = isRingingFor(alertId)
         AlertController.stopAlert(this, alertId, "Answer tapped on call screen")
-        if (ringing) {
+        if (alert?.source == CallSource.WHATSAPP) {
+            when {
+                !ringing -> showFeedback(getString(R.string.whatsapp_call_not_ringing))
+                // Opened while this screen is still visible, so WhatsApp may come to the front.
+                !VoipCallTracker.openWhatsAppCallScreen(this, alert.voipKey) ->
+                    showFeedback(getString(R.string.whatsapp_answer_failed))
+            }
+        } else if (ringing) {
             val telecomManager = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
             runCatching { telecomManager.acceptRingingCall() }
                 .onFailure {
@@ -126,10 +146,20 @@ class IncomingUrgentCallActivity : ComponentActivity() {
 
     @SuppressLint("MissingPermission") // ANSWER_PHONE_CALLS may be denied; the SecurityException is handled
     @Suppress("DEPRECATION")
-    private fun declineCall(alertId: Long?) {
+    private fun declineCall(alert: UrgentAlert?) {
+        val alertId = alert?.id
         val ringing = isRingingFor(alertId)
         AlertController.stopAlert(this, alertId, "Decline tapped on call screen")
-        if (ringing) {
+        if (alert?.source == CallSource.WHATSAPP) {
+            when {
+                !ringing -> showFeedback(getString(R.string.whatsapp_call_not_ringing))
+                VoipCallTracker.declineWhatsAppCall(this, alert.voipKey) -> Unit
+                // No Decline action exposed: let the user decline on WhatsApp's own screen.
+                VoipCallTracker.openWhatsAppCallScreen(this, alert.voipKey) ->
+                    showFeedback(getString(R.string.whatsapp_decline_in_whatsapp))
+                else -> showFeedback(getString(R.string.whatsapp_decline_failed))
+            }
+        } else if (ringing) {
             // So the location-share watch doesn't treat this deliberate decline as a miss.
             MissedCallDetector.noteDeclinedFromApp()
             val telecomManager = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
@@ -158,6 +188,7 @@ class IncomingUrgentCallActivity : ComponentActivity() {
 private fun IncomingCallScreen(
     callerName: String?,
     callerNumber: String?,
+    isWhatsApp: Boolean,
     onAnswer: () -> Unit,
     onDecline: () -> Unit
 ) {
@@ -173,7 +204,7 @@ private fun IncomingCallScreen(
             ) {
                 Text("Urgent Ring", color = Color.White, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Repeat caller — ringing through",
+                    if (isWhatsApp) stringResource(R.string.whatsapp_call_subtitle) else stringResource(R.string.repeat_caller_subtitle),
                     color = Color.White.copy(alpha = 0.7f),
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -182,7 +213,7 @@ private fun IncomingCallScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        callerName ?: callerNumber ?: "Unknown caller",
+                        callerName ?: callerNumber ?: stringResource(R.string.unknown_caller),
                         color = Color.White,
                         style = MaterialTheme.typography.headlineMedium
                     )

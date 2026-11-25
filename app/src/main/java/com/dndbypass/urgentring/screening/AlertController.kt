@@ -13,12 +13,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** The urgent alert currently in progress. [id] is unique per alert within this process. */
+/** Where the ringing call is: a normal SIM call, or a WhatsApp (VoIP) call. */
+enum class CallSource { SIM, WHATSAPP }
+
+/**
+ * The urgent alert currently in progress. [id] is unique per alert within this process.
+ * [voipKey] is the WhatsApp call notification's key (see VoipCallTracker), null for SIM calls.
+ */
 data class UrgentAlert(
     val id: Long,
     val callerName: String?,
     val callerNumber: String?,
-    val userWasInCall: Boolean
+    val userWasInCall: Boolean,
+    val source: CallSource = CallSource.SIM,
+    val voipKey: String? = null
 )
 
 /**
@@ -33,6 +41,13 @@ data class UrgentAlert(
  * a newer one. Timers run in the app-wide [AppCoroutineScope], not the service's scope.
  *
  * IncomingUrgentCallActivity observes [activeAlert] and closes itself when it becomes null.
+ *
+ * WhatsApp alerts ([CallSource.WHATSAPP]) are never watched for idle through telephony — a WhatsApp
+ * call never makes the phone's call state RINGING, so CallStateWatcher's "never rang" timeout would
+ * stop them at once. WhatsAppCallListener stops them instead ([stopVoipAlert]) when WhatsApp's
+ * call notification goes away or turns into an ongoing call, with the same safety-net timeout.
+ * An alarm-stream WhatsApp alert is still watched for a SIM call going OFFHOOK (the user answered
+ * or placed a phone call), so it never keeps blaring into the user's ear during that call.
  */
 object AlertController {
     // Safety-net ceiling in case CallStateWatcher can't run (e.g. READ_PHONE_STATE not
@@ -77,7 +92,14 @@ object AlertController {
      *
      * Returns whether the alert actually sounded (alarm-stream ring or in-call beep).
      */
-    fun startUrgentAlert(context: Context, ruleDisplayName: String?, rawNumber: String?, userInCall: Boolean): Boolean {
+    fun startUrgentAlert(
+        context: Context,
+        ruleDisplayName: String?,
+        rawNumber: String?,
+        userInCall: Boolean,
+        source: CallSource = CallSource.SIM,
+        voipKey: String? = null
+    ): Boolean {
         val appContext = context.applicationContext
         val callerName = ruleDisplayName ?: ContactLookup.displayNameFor(appContext, rawNumber)
 
@@ -87,12 +109,13 @@ object AlertController {
                 timeoutJob?.cancel()
                 timeoutJob = null
                 val previousAlert = _activeAlert.value
-                val newAlert = UrgentAlert(nextId++, callerName, rawNumber, userInCall)
+                val newAlert = UrgentAlert(nextId++, callerName, rawNumber, userInCall, source, voipKey)
                 // Published before the call screen launches, which shows this alert's details.
                 _activeAlert.value = newAlert
                 DebugLogger.log(
                     appContext,
-                    "Urgent alert #${newAlert.id} starting userInCall=$userInCall replacing=${previousAlert?.id}"
+                    "Urgent alert #${newAlert.id} starting source=$source userInCall=$userInCall " +
+                        "replacing=${previousAlert?.id}"
                 )
                 Triple(newAlert, previousAlert, obtainNotifier(appContext))
             }
@@ -104,10 +127,10 @@ object AlertController {
                 // Never leave an earlier alarm-stream alert playing over the conversation.
                 if (previous != null) RingerOverrideManager.restore(appContext)
                 audible = RingerOverrideManager.playInCallBeep(appContext)
-                shown = alertNotifier.showInCallNotice(callerName, rawNumber)
+                shown = alertNotifier.showInCallNotice(callerName, rawNumber, source)
             } else {
                 audible = RingerOverrideManager.overrideForUrgentCall(appContext)
-                shown = alertNotifier.show(callerName, rawNumber)
+                shown = alertNotifier.show(callerName, rawNumber, source)
             }
             DebugLogger.log(appContext, "Urgent alert #${alert.id} audible=$audible shown=$shown")
 
@@ -128,9 +151,22 @@ object AlertController {
                         stopAlert(appContext, alertId, "Fixed timeout reached")
                     }
                     // Whichever fires first — the call being answered/ending (or never ringing), or
-                    // the fixed timeout above as a safety net — stops the alert.
-                    obtainWatcher(appContext).waitForIdle {
-                        stopAlert(appContext, alertId, "Call answered, ended, or never rang")
+                    // the fixed timeout above as a safety net — stops the alert. A WhatsApp call is
+                    // invisible to telephony; its listener stops the alert instead (see class doc).
+                    if (source == CallSource.SIM) {
+                        obtainWatcher(appContext).waitForIdle {
+                            stopAlert(appContext, alertId, "Call answered, ended, or never rang")
+                        }
+                    } else if (!userInCall) {
+                        // Replaces any watch a SIM alert this one replaced had armed. Only OFFHOOK
+                        // counts: the user answered or placed a phone call over the alarm.
+                        obtainWatcher(appContext).waitForOffhook {
+                            stopVoipAlert(appContext, null, "SIM call went off-hook")
+                        }
+                    } else {
+                        // The in-call beep is meant to play during a call; just drop any watch a
+                        // replaced SIM alert had armed.
+                        callStateWatcher?.stop()
                     }
                 }
                 Unit // keeps the if/else above a statement, not the lambda's result
@@ -155,6 +191,20 @@ object AlertController {
         synchronized(lock) {
             val current = _activeAlert.value ?: return
             if (alertId != null && current.id != alertId) return
+            clearLocked(appContext, reason)
+        }
+    }
+
+    /**
+     * Stops the active WhatsApp alert — only the one for WhatsApp call notification [voipKey], or
+     * any WhatsApp alert when [voipKey] is null. Never stops a SIM alert. Safe from any thread.
+     */
+    fun stopVoipAlert(context: Context, voipKey: String?, reason: String) {
+        val appContext = context.applicationContext
+        synchronized(lock) {
+            val current = _activeAlert.value ?: return
+            if (current.source != CallSource.WHATSAPP) return
+            if (voipKey != null && current.voipKey != voipKey) return
             clearLocked(appContext, reason)
         }
     }

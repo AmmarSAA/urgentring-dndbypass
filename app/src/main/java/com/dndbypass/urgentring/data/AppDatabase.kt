@@ -8,8 +8,15 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [CallEvent::class, CallerRule::class, DebugLogEntry::class, LocationShareContact::class],
-    version = 4,
+    entities = [
+        CallEvent::class,
+        CallerRule::class,
+        DebugLogEntry::class,
+        LocationShareContact::class,
+        LocationShareLogEntry::class,
+        FamilyPairing::class
+    ],
+    version = 6,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -17,6 +24,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun callerRuleDao(): CallerRuleDao
     abstract fun debugLogDao(): DebugLogDao
     abstract fun locationShareContactDao(): LocationShareContactDao
+    abstract fun locationShareLogDao(): LocationShareLogDao
+    abstract fun familyPairingDao(): FamilyPairingDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -50,6 +59,53 @@ abstract class AppDatabase : RoomDatabase() {
                         "ON `call_events` (`timestampMillis`)"
                 )
                 db.execSQL("DELETE FROM `debug_log`")
+            }
+        }
+
+        // v0.3.0: per-contact location channels (existing contacts keep tap-to-send only, so
+        // nothing starts being sent automatically after an update) and the automatic-send log.
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `location_share_contacts` ADD COLUMN `channels` TEXT NOT NULL DEFAULT 'tap'"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `location_share_log` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `callKey` TEXT NOT NULL, " +
+                        "`normalizedNumber` TEXT NOT NULL, `displayName` TEXT, `channel` TEXT NOT NULL, " +
+                        "`status` TEXT NOT NULL, `createdMillis` INTEGER NOT NULL, " +
+                        "`updatedMillis` INTEGER NOT NULL, `detail` TEXT)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_location_share_log_callKey_channel` " +
+                        "ON `location_share_log` (`callKey`, `channel`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_location_share_log_normalizedNumber_channel_createdMillis` " +
+                        "ON `location_share_log` (`normalizedNumber`, `channel`, `createdMillis`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_location_share_log_createdMillis` " +
+                        "ON `location_share_log` (`createdMillis`)"
+                )
+            }
+        }
+
+        // v0.3.0: family push pairings (QR-paired Urgent Ring phones).
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `family_pairings` (" +
+                        "`topic` TEXT NOT NULL, `server` TEXT NOT NULL, `keyBase64` TEXT NOT NULL, " +
+                        "`peerName` TEXT NOT NULL, `peerNormalizedNumber` TEXT NOT NULL, " +
+                        "`createdMillis` INTEGER NOT NULL, `receiveEnabled` INTEGER NOT NULL, " +
+                        "`confirmed` INTEGER NOT NULL, `lastReceivedSeconds` INTEGER NOT NULL, " +
+                        "`lastPeerSentAtMillis` INTEGER NOT NULL, PRIMARY KEY(`topic`))"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_family_pairings_peerNormalizedNumber` " +
+                        "ON `family_pairings` (`peerNormalizedNumber`)"
+                )
             }
         }
 
@@ -145,7 +201,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "urgent_ring.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     // Version 1 never shipped (the first release was already v2), so it is the
                     // only version allowed to be wiped. Any other missing migration fails loudly
                     // instead of silently deleting the user's rules and contacts.

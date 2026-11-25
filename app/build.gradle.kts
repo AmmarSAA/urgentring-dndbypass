@@ -30,12 +30,13 @@ android {
         applicationId = "com.dndbypass.urgentring"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.0"
+        versionCode = 5
+        versionName = "0.3.0"
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     composeOptions {
@@ -63,7 +64,24 @@ android {
     }
 
     buildTypes {
+        // Automatic text messages need SEND_SMS, a Play-restricted permission (SMS and Call Log
+        // policy): a release may only include it once the Permissions Declaration is approved.
+        // Until then it is debug-only: SEND_SMS is declared in src/debug/AndroidManifest.xml and
+        // release builds show the automatic-text channel nowhere (tap-to-send is used instead).
+        // After approval: move that <uses-permission> into src/main and set the release value true.
+        // Urgent Ring backend (WhatsApp / Telegram sending, plan verification; see backend/API.md).
+        // Debug: the emulator's host machine by default, changeable in the hidden developer
+        // settings (tap the version 7 times on the Dashboard, then "Developer settings").
+        // TODO(release): replace the placeholder with the deployed https URL before publishing a
+        // build that sells plans. While it ends in ".invalid" the app treats the server as not
+        // configured: server channels show as "coming soon" and the paywall can't start a purchase.
+        debug {
+            buildConfigField("boolean", "AUTO_SMS_AVAILABLE", "true")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:8080\"")
+        }
         release {
+            buildConfigField("boolean", "AUTO_SMS_AVAILABLE", "false")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://api.example.invalid\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -121,5 +139,19 @@ dependencies {
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
+    // Family push: fallback polling of the ntfy relay when the listener service can't run.
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // Family pairing QR codes: ZXing core draws them; zxing-android-embedded scans them with the
+    // camera on-device (no Google Play services, no network, no analytics).
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+
+    // Basic / Pro membership subscriptions (Google Play Billing only; no other payment method).
+    implementation("com.android.billingclient:billing:9.1.0")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation("junit:junit:4.13.2")
+    // Real org.json for JVM unit tests (Android's copy is only a stub there).
+    testImplementation("org.json:json:20180813")
 }

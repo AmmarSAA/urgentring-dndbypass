@@ -8,7 +8,11 @@ import com.dndbypass.urgentring.data.LocationShareContact
 import com.dndbypass.urgentring.data.PhoneNumberNormalizer
 import com.dndbypass.urgentring.data.SettingsRepository
 import com.dndbypass.urgentring.locationshare.LocationShareManager
+import com.dndbypass.urgentring.locationshare.channel.ChannelSetCodec
+import com.dndbypass.urgentring.locationshare.channel.LocationChannelType
+import com.dndbypass.urgentring.locationshare.family.FamilyPairingRepository
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -22,9 +26,21 @@ class LocationShareViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val whatsAppEnabled = settings.locationShareWhatsApp
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    /** The current disclosure (covers automatic sending). */
     val disclosureAccepted = settings.locationDisclosureAccepted
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    /** Any version, including v0.2.0's (tap-to-send only): enough to keep tap-to-send and to withdraw. */
+    val consentAnyVersion = settings.locationConsentAnyVersion
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val consentOutdated = settings.locationConsentOutdated
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val senderName = settings.locationSenderName
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
     val contacts = dao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val familyPairings = FamilyPairingRepository.get(app).pairings
+        .map { it.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** The screen only calls this with true once the disclosure is accepted and prerequisites are met. */
@@ -60,7 +76,23 @@ class LocationShareViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settings.setLocationShareWhatsApp(value) }
     }
 
-    /** Returns false if [rawNumber] isn't a usable phone number. Re-adding keeps the existing cooldown. */
+    fun setSenderName(value: String) {
+        viewModelScope.launch { settings.setLocationSenderName(value) }
+    }
+
+    /**
+     * Turns one channel on or off for [contact]. Returns false (and changes nothing) if that
+     * would leave the caller with no channel at all.
+     */
+    fun setChannel(contact: LocationShareContact, type: LocationChannelType, on: Boolean): Boolean {
+        val current = ChannelSetCodec.decode(contact.channels)
+        val updated = if (on) current + type else current - type
+        if (updated.isEmpty()) return false
+        viewModelScope.launch { dao.setChannels(contact.normalizedNumber, ChannelSetCodec.encode(updated)) }
+        return true
+    }
+
+    /** Returns false if [rawNumber] isn't a usable phone number. Re-adding keeps the existing cooldown and channels. */
     fun addContact(displayName: String?, rawNumber: String): Boolean {
         val normalized = PhoneNumberNormalizer.normalize(rawNumber) ?: return false
         viewModelScope.launch {

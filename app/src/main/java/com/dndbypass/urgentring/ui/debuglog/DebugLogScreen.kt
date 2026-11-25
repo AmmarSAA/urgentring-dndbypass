@@ -36,6 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import com.dndbypass.urgentring.BuildConfig
+import com.dndbypass.urgentring.R
 import com.dndbypass.urgentring.data.DebugLogEntry
 import com.dndbypass.urgentring.data.DebugLogger
 import kotlinx.coroutines.launch
@@ -46,6 +51,8 @@ fun DebugLogScreen(onBack: () -> Unit, viewModel: DebugLogViewModel = viewModel(
     val entries by viewModel.entries.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var showDeveloperSettings by remember { mutableStateOf(false) }
+    if (showDeveloperSettings) DeveloperSettingsDialog(onDismiss = { showDeveloperSettings = false })
 
     Scaffold(
         topBar = {
@@ -76,6 +83,11 @@ fun DebugLogScreen(onBack: () -> Unit, viewModel: DebugLogViewModel = viewModel(
                 }
                 OutlinedButton(onClick = { viewModel.clear() }) {
                     Text("Clear")
+                }
+            }
+            if (BuildConfig.DEBUG) {
+                OutlinedButton(onClick = { showDeveloperSettings = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.dev_settings_button))
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))

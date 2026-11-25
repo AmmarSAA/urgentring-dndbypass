@@ -44,7 +44,7 @@ class FullScreenCallNotifier(context: Context) {
     }
 
     /** Returns whether the full-screen alert was shown via either the direct-launch or notification path. */
-    fun show(callerDisplayName: String?, callerNumber: String?): Boolean {
+    fun show(callerDisplayName: String?, callerNumber: String?, source: CallSource = CallSource.SIM): Boolean {
         val activityIntent = Intent(context, IncomingUrgentCallActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(IncomingUrgentCallActivity.EXTRA_NAME, callerDisplayName)
@@ -73,8 +73,10 @@ class FullScreenCallNotifier(context: Context) {
             )
 
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setContentTitle("Urgent call")
-                .setContentText(callerDisplayName ?: callerNumber ?: "Unknown caller")
+                .setContentTitle(
+                    if (source == CallSource.WHATSAPP) context.getString(R.string.whatsapp_urgent_call_title) else context.getString(R.string.urgent_call_title)
+                )
+                .setContentText(callerDisplayName ?: callerNumber ?: context.getString(R.string.unknown_caller))
                 .setSmallIcon(R.drawable.ic_notification)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -97,11 +99,17 @@ class FullScreenCallNotifier(context: Context) {
      * Used instead of [show] while the user is already on a call: a plain heads-up
      * notification, never a full-screen screen launched over the in-call UI.
      */
-    fun showInCallNotice(callerDisplayName: String?, callerNumber: String?): Boolean =
+    fun showInCallNotice(callerDisplayName: String?, callerNumber: String?, source: CallSource = CallSource.SIM): Boolean =
         runCatching {
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setContentTitle("Urgent call waiting")
-                .setContentText(callerDisplayName ?: callerNumber ?: "Unknown caller")
+                .setContentTitle(
+                    if (source == CallSource.WHATSAPP) {
+                        context.getString(R.string.whatsapp_urgent_call_waiting_title)
+                    } else {
+                        context.getString(R.string.urgent_call_waiting_title)
+                    }
+                )
+                .setContentText(callerDisplayName ?: callerNumber ?: context.getString(R.string.unknown_caller))
                 .setSmallIcon(R.drawable.ic_notification)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
