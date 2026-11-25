@@ -13,6 +13,9 @@ enum class ApiErrorKind {
     INVALID_REQUEST,
     UNAUTHORIZED,
     TIER_REQUIRED,
+
+    /** 403 feature_disabled: the server owner switched this feature off for now (see [ServerFeatures]). */
+    FEATURE_DISABLED,
     NOT_FOUND,
     CONFLICT,
 
@@ -69,6 +72,7 @@ data class ApiError(
                 "invalid_request" -> ApiErrorKind.INVALID_REQUEST
                 "unauthorized" -> ApiErrorKind.UNAUTHORIZED
                 "tier_required" -> ApiErrorKind.TIER_REQUIRED
+                "feature_disabled" -> ApiErrorKind.FEATURE_DISABLED
                 "not_found" -> ApiErrorKind.NOT_FOUND
                 "conflict" -> ApiErrorKind.CONFLICT
                 "purchase_in_use" -> ApiErrorKind.PURCHASE_IN_USE

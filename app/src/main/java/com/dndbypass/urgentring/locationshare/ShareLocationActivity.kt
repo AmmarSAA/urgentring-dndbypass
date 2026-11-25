@@ -17,9 +17,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocationOff
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,9 +36,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import com.dndbypass.urgentring.R
 import com.dndbypass.urgentring.data.AppDatabase
 import com.dndbypass.urgentring.data.DebugLogger
 import com.dndbypass.urgentring.data.SettingsRepository
@@ -200,37 +212,78 @@ class ShareLocationActivity : ComponentActivity() {
         onClose: () -> Unit
     ) {
         val name = intent.getStringExtra(EXTRA_NAME) ?: intent.getStringExtra(EXTRA_REPLY_NUMBER).orEmpty()
+        val c = MaterialTheme.colorScheme
+        // Same look as the app's M3 dialogs: icon, centred title, stacked full-width buttons.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.4f))
+                .background(c.scrim.copy(alpha = 0.4f))
                 .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("Send your location to $name", style = MaterialTheme.typography.titleMedium)
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp),
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = CardDefaults.cardColors(containerColor = c.surfaceContainerHigh, contentColor = c.onSurface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        if (state is UiState.Failed) Icons.Filled.LocationOff else Icons.Filled.LocationOn,
+                        contentDescription = null,
+                        tint = c.secondary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text(
+                        stringResource(R.string.g2_share_title, name),
+                        style = MaterialTheme.typography.headlineSmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     when (state) {
                         UiState.Locating -> Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                         ) {
-                            CircularProgressIndicator()
-                            Text("Finding your location…", style = MaterialTheme.typography.bodyMedium)
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
+                            Text(
+                                stringResource(R.string.g2_share_finding),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.onSurfaceVariant
+                            )
                         }
-                        is UiState.Failed -> Text(state.message, style = MaterialTheme.typography.bodyMedium)
+                        is UiState.Failed -> Text(
+                            state.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { liveRegion = LiveRegionMode.Polite }
+                        )
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = onClose) { Text(if (state is UiState.Failed) "Close" else "Cancel") }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         if (state is UiState.Failed && state.canSendWithoutLocation) {
-                            Button(onClick = onSendWithoutLocation, modifier = Modifier.padding(start = 8.dp)) {
-                                Text("Message without location")
+                            Button(onClick = onSendWithoutLocation, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.g2_share_without_location))
                             }
                         }
                         if (state is UiState.Failed && state.offerSms) {
-                            Button(onClick = onSendSms, modifier = Modifier.padding(start = 8.dp)) {
-                                Text("Send as text")
+                            Button(onClick = onSendSms, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.g2_share_send_as_text))
                             }
+                        }
+                        TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(if (state is UiState.Failed) R.string.g2_share_close else R.string.g2_cancel))
                         }
                     }
                 }

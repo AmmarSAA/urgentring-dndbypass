@@ -21,6 +21,7 @@ Every error uses the same shape:
 | 400 | `invalid_request` | Body or query failed validation. `details` lists the fields. |
 | 401 | `unauthorized` | Token is missing, malformed or revoked. Register again. |
 | 403 | `tier_required` | The current membership doesn't include this feature. `requiredTier` says which one does. |
+| 403 | `feature_disabled` | The feature is switched off on the server right now (see `features` in `GET /v1/me`). `feature` names it. Don't retry; hide the entry. |
 | 404 | `not_found` | |
 | 409 | `conflict` | For example, a WhatsApp link already exists or is in progress. |
 | 422 | `purchase_invalid` / `purchase_mismatch` / `sender_name_locked` / `telegram_not_linked` / `no_route` | |
@@ -77,6 +78,7 @@ Response `204`.
   "tierExpiresAt": "2026-12-23T10:00:00.000Z",
   "productId": "urgentring_pro_monthly",
   "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
+  "features": { "waPool": true, "waOwnLink": true, "waCloud": true, "telegram": true },
   "channels": {
     "whatsapp": {
       "available": true,
@@ -95,6 +97,20 @@ Response `204`.
 
 `ownNumber` is `null` when no number is linked. `routes` lists only the routes that are usable
 right now. For `free`, `available` is `false` and `routes` is `[]`.
+
+`features` is the same for every device and says which server features are switched on, whatever
+the tier: `waPool` (shared Urgent Ring numbers, Basic), `waOwnLink` (link your own WhatsApp, Pro),
+`waCloud` (official WhatsApp Business messages, Pro), `telegram` (the bot). The server owner can
+turn `waPool` and `waOwnLink` off at any time (`FEATURE_WA_POOL`, `FEATURE_WA_OWN_LINK`). When a
+feature is `false` the app should hide or disable it and say it's not available right now; the
+server also stops routing sends to it and `POST /v1/whatsapp/link` returns `403 feature_disabled`.
+Clients built before this field existed see no `features` key and should treat every feature as on.
+
+### `GET /v1/features` (no auth)
+
+`{ "features": { "waPool": true, "waOwnLink": true, "waCloud": false, "telegram": true } }`, the
+same object as in `GET /v1/me`. The paywall calls it before the install has registered, so it
+never advertises a switched-off feature. It takes no input and stores nothing.
 
 ---
 
@@ -214,7 +230,7 @@ Possible values of `status` for each channel:
 | `telegram_not_linked` | No Telegram chat is linked |
 | `pool_unavailable` | No shared number was free in time |
 | `transient` | Temporary upstream error |
-| `no_route` | No WhatsApp route is configured or connected |
+| `no_route` | No WhatsApp route is configured, switched on, or connected |
 
 If **every** requested channel fails with `tier_required`, the response is `403 tier_required`
 instead.
@@ -244,7 +260,9 @@ Show the code to the user with these steps: WhatsApp > Settings > Linked devices
 `expiresInSec` is the time actually left on the code. If the connection drops before the code
 is entered, `GET` reports `expired` and the client should call `POST` again for a new code.
 
-Errors: `403 tier_required`, `409 conflict` (already linked or pairing, so `DELETE` first),
+Errors: `403 feature_disabled` (own-number linking is switched off on the server; `GET` and
+`DELETE` keep working so an existing link can still be seen and removed, but it isn't used for
+sending), `403 tier_required`, `409 conflict` (already linked or pairing, so `DELETE` first),
 `503 unavailable` (server session cap reached), `502 upstream_error`.
 
 ### `GET /v1/whatsapp/link`

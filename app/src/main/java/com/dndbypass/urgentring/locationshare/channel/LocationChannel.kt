@@ -52,7 +52,10 @@ enum class SetupReason {
     SENDER_NAME,
 
     /** WhatsApp: the caller's number isn't in international form, so the server can't address it. */
-    NUMBER_FORMAT
+    NUMBER_FORMAT,
+
+    /** Server channels: the server owner switched the route off for now ("Not available right now"). */
+    UNAVAILABLE_NOW
 }
 
 sealed interface SendOutcome {

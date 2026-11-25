@@ -11,6 +11,7 @@ import com.dndbypass.urgentring.backend.RetryPolicy
 import com.dndbypass.urgentring.backend.SendRequest
 import com.dndbypass.urgentring.backend.ServerChannel
 import com.dndbypass.urgentring.backend.retryWithBackoff
+import com.dndbypass.urgentring.billing.FeatureGate
 import com.dndbypass.urgentring.billing.TierRepository
 import com.dndbypass.urgentring.data.AppDatabase
 import com.dndbypass.urgentring.data.DebugLogger
@@ -180,6 +181,17 @@ class WhatsAppServerChannel : ServerLocationChannel(
     ServerChannel.WHATSAPP,
     R.string.location_auto_sent_text_whatsapp
 ) {
+    /** The shared numbers (and own-number linking) can be switched off remotely; see [FeatureGate]. */
+    override fun setupNeeded(context: Context): SetupReason? {
+        val tiers = TierRepository.get(context)
+        val state = tiers.state.value
+        return if (FeatureGate.whatsAppServerUsable(tiers.effectiveTier(), state.serverFeatures, state.whatsAppOwnStatus)) {
+            null
+        } else {
+            SetupReason.UNAVAILABLE_NOW
+        }
+    }
+
     /** The server needs the caller's number in international (E.164) form. */
     override fun availabilityFor(context: Context, normalizedNumber: String): ChannelAvailability {
         val general = availability(context)

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Strings owned by the shared components in ui/common (redesign Phase 0).
+         Screen groups use strings_g1/g2/g3.xml; strings.xml keeps its existing keys. -->
+    <string name="common_back">Back</string>
+    <string name="common_brand_mark">Urgent Ring</string>
+    <string name="common_steps_progress">%1$d of %2$d</string>
+    <string name="common_loading">Loading</string>
+    <string name="common_importance_required">Required</string>
+    <string name="common_importance_recommended">Recommended</string>
+    <string name="common_importance_optional">Optional</string>
+    <string name="common_perm_allowed">Allowed</string>
+    <string name="common_perm_not_allowed">Not allowed</string>
+    <string name="common_perm_blocked">Blocked, open Settings</string>
+    <string name="common_perm_not_needed">Not needed on this Android version</string>
+</resources>

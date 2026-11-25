@@ -52,6 +52,8 @@ openssl rand -hex 32        # ADMIN_TOKEN, WA_CLOUD_VERIFY_TOKEN, TELEGRAM_WEBHO
 | `RTDN_AUDIENCE` + `RTDN_SERVICE_ACCOUNT_EMAIL`, or `RTDN_SHARED_SECRET` | for RTDN | Authenticates Pub/Sub push requests |
 | `TELEGRAM_MODE`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | for Telegram | `polling` (default), `webhook` or `off` |
 | `WA_CLOUD_*` | for Pro Cloud API | Token, phone-number id, template name and language, Graph version, app secret, verify token |
+| `FEATURE_WA_POOL`, `FEATURE_WA_OWN_LINK` | no (default `true`) | Remote kill switches for the two Baileys features (shared-number pool, Pro "link my own WhatsApp"). See "Switching the WhatsApp-Web features off" below. |
+| `WA_POOL_ENABLED`, `WA_USER_LINK_ENABLED` | no (default `true`) | Whether the server runs the pool / own-number sessions at all |
 | `POOL_LIMIT_PER_MINUTE/HOUR/DAY`, `POOL_MIN_GAP_MS`, `POOL_JITTER_MS` | no | Per-number send limits and pacing for the shared numbers |
 | `DEVICE_LIMIT_PER_HOUR/DAY`, `RECIPIENT_LIMIT_PER_HOUR`, `DEVICE_MAX_RECIPIENTS_PER_DAY`, `DEVICE_NOT_ON_WA_PER_DAY` | no | Anti-abuse limits (counted per subscription, every attempt counts) |
 | `ENTITLEMENT_MOVES_PER_DAY`, `ENTITLEMENT_MOVES_PER_30_DAYS`, `RESTORE_PREV_DEVICE_IDLE_MS` | no | Limits on moving a purchase to another install ("restore") |
@@ -194,6 +196,24 @@ docker compose exec backend npm run pool -- remove +447700900123 # logs out + wi
   device id or route, but with the keyed recipient HMAC, plus the sender-name lock) until
   `SEND_LOG_RETENTION_DAYS`, so wipe + restore cannot reset the limits. No phone number or
   location is kept. See DESIGN.md section 12.
+
+### Switching the WhatsApp-Web features off
+
+The shared-number pool (Basic) and "link my own WhatsApp" (Pro) use Baileys, the unofficial
+WhatsApp Web library. Either can be switched off without an app update, for example for the
+Play Store build:
+
+1. Set `FEATURE_WA_POOL=false` and/or `FEATURE_WA_OWN_LINK=false` in `.env`.
+2. Restart the server (`docker compose up -d`).
+
+`GET /v1/me` (and the unauthenticated `GET /v1/features` the paywall uses) then reports
+`features.waPool` / `features.waOwnLink` as `false`; the app hides them from the plan cards, hides the
+shared-number route and the "Link my WhatsApp" entry and shows "Not available right now". The
+server stops routing sends through the disabled route (a send with no other WhatsApp route
+returns `no_route`) and `POST /v1/whatsapp/link` returns `403 feature_disabled`. Existing own-number
+links are kept but unused, and users can still remove them. The official Cloud API route
+(`WA_CLOUD_ENABLED`) and Telegram are not affected. To stop the server running the Baileys code at
+all, also set `WA_POOL_ENABLED=false` / `WA_USER_LINK_ENABLED=false`.
 
 ## Risks
 

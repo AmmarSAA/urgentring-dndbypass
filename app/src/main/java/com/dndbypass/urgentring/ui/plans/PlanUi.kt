@@ -5,8 +5,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.annotation.StringRes
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.tooling.preview.Preview
+import com.dndbypass.urgentring.ui.theme.PillShape
+import com.dndbypass.urgentring.ui.theme.UrgentRingTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,6 +80,7 @@ fun noticeText(notice: MembershipNotice): String = when (notice.kind) {
     MembershipNotice.Kind.RATE_LIMITED -> stringResource(R.string.notice_rate_limited)
     MembershipNotice.Kind.TIER_REQUIRED ->
         stringResource(R.string.notice_tier_required, stringResource(planNameRes(notice.requiredTier ?: Tier.BASIC)))
+    MembershipNotice.Kind.FEATURE_DISABLED -> stringResource(R.string.feature_unavailable_now)
     MembershipNotice.Kind.CONFLICT -> stringResource(R.string.notice_conflict)
     MembershipNotice.Kind.UNAVAILABLE -> stringResource(R.string.notice_unavailable)
     MembershipNotice.Kind.BILLING_UNAVAILABLE -> stringResource(R.string.notice_billing_unavailable)
@@ -82,20 +90,35 @@ fun noticeText(notice: MembershipNotice): String = when (notice.kind) {
     MembershipNotice.Kind.GENERIC -> stringResource(R.string.notice_generic)
 }
 
-/** A small pill with the plan name ("Pro plan"). */
+/** A small pill with the plan name ("Pro plan"). Signature is shared with the Dashboard: keep it. */
 @Composable
 fun PlanBadge(tier: Tier, modifier: Modifier = Modifier) {
-    val container = when (tier) {
-        Tier.FREE -> MaterialTheme.colorScheme.surfaceVariant
-        Tier.BASIC -> MaterialTheme.colorScheme.secondaryContainer
-        Tier.PRO -> MaterialTheme.colorScheme.tertiaryContainer
+    val c = MaterialTheme.colorScheme
+    val (container, content) = when (tier) {
+        Tier.FREE -> c.surfaceContainerHighest to c.onSurfaceVariant
+        Tier.BASIC -> c.secondaryContainer to c.onSecondaryContainer
+        Tier.PRO -> c.tertiaryContainer to c.onTertiaryContainer
     }
-    Surface(color = container, shape = MaterialTheme.shapes.small, modifier = modifier) {
+    Surface(color = container, contentColor = content, shape = PillShape, modifier = modifier.heightIn(min = 24.dp)) {
         Text(
             stringResource(R.string.plan_badge, stringResource(planNameRes(tier))),
             style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )
+    }
+}
+
+@Preview(name = "Plan badges light")
+@Preview(name = "Plan badges dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PlanBadgePreview() {
+    UrgentRingTheme {
+        Surface {
+            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Tier.entries.forEach { PlanBadge(it) }
+            }
+        }
     }
 }
 

@@ -28,7 +28,8 @@ class PlansViewModel(app: Application) : AndroidViewModel(app) {
     fun load() {
         viewModelScope.launch {
             billing.loadOffers()
-            if (configured) runCatching { tiers.refresh() }
+            // Not registered yet: only ask which features are switched on, so none is advertised in vain.
+            if (configured) runCatching { if (tiers.refresh() == null) tiers.refreshFeatures() }
         }
     }
 

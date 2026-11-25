@@ -63,6 +63,9 @@ class BackendClient(
 
     suspend fun me(): ApiResult<MeResponse> = authed("GET", "/v1/me") { ApiJson.parseMe(it) }
 
+    /** GET /v1/features without a token: never registers the install, sends nothing about it. */
+    suspend fun features(): ApiResult<ServerFeatures> = raw("GET", "/v1/features", null, token = null) { ApiJson.parseFeatures(it) }
+
     /** Deletes everything the server holds for this install; the local token is forgotten too. */
     suspend fun deleteDevice(): ApiResult<Unit> {
         if (!hasRegistration()) return ApiResult.Success(Unit)

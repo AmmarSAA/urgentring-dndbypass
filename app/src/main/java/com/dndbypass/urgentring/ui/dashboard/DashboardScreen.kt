@@ -13,43 +13,34 @@ import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.ToggleOn
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.WorkspacePremium
 import com.dndbypass.urgentring.ui.plans.PlanBadge
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,13 +51,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -75,7 +63,15 @@ import com.dndbypass.urgentring.permissions.PermissionsHelper
 import com.dndbypass.urgentring.tile.AddTileOutcome
 import com.dndbypass.urgentring.tile.TileLogic
 import com.dndbypass.urgentring.tile.UrgentRingTileService
+import com.dndbypass.urgentring.ui.common.BrandTopAppBar
+import com.dndbypass.urgentring.ui.common.ChevronTrailing
+import com.dndbypass.urgentring.ui.common.IconTile
+import com.dndbypass.urgentring.ui.common.ListDivider
 import com.dndbypass.urgentring.ui.common.OnResumeEffect
+import com.dndbypass.urgentring.ui.common.SectionLabel
+import com.dndbypass.urgentring.ui.common.SectionList
+import com.dndbypass.urgentring.ui.common.UrAlertDialog
+import com.dndbypass.urgentring.ui.common.UrListItem
 import com.dndbypass.urgentring.ui.common.isPermissionGranted
 import com.dndbypass.urgentring.ui.common.launchFirstAvailable
 import com.dndbypass.urgentring.ui.whatsapp.rememberWhatsAppAccessRequest
@@ -104,6 +100,7 @@ fun DashboardScreen(
     val autoSharingCount by viewModel.autoSharingCount.collectAsState()
     var versionTapCount by remember { mutableIntStateOf(0) }
     val versionName = remember(context) { appVersionName(context) }
+    var showHiddenNumbersInfo by rememberSaveable { mutableStateOf(false) }
 
     // Requirement status is re-read every time the screen resumes (e.g. back from Settings,
     // or another app took the call-screening role).
@@ -160,82 +157,71 @@ fun DashboardScreen(
     }
 
     if (showRoleDialog) {
-        AlertDialog(
-            onDismissRequest = { showRoleDialog = false },
-            title = { Text("Call screening needed") },
-            text = {
-                Text(
-                    "Urgent Ring can only see incoming calls while it is your phone's call-screening app. " +
-                        "Until then no caller can ring through, so the feature stays off."
-                )
+        UrAlertDialog(
+            title = stringResource(R.string.g1_home_role_dialog_title),
+            text = stringResource(R.string.g1_home_role_dialog_text),
+            icon = Icons.Filled.Shield,
+            confirmLabel = stringResource(R.string.g1_home_role_dialog_confirm),
+            onConfirm = {
+                showRoleDialog = false
+                enableAfterRoleGrant = true
+                val launched = roleLauncher.launchFirstAvailable({
+                    PermissionsHelper.requestCallScreeningRoleIntent(context)
+                })
+                if (!launched) {
+                    enableAfterRoleGrant = false
+                    onOpenPermissions()
+                }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    showRoleDialog = false
-                    enableAfterRoleGrant = true
-                    val launched = roleLauncher.launchFirstAvailable({
-                        PermissionsHelper.requestCallScreeningRoleIntent(context)
-                    })
-                    if (!launched) {
-                        enableAfterRoleGrant = false
-                        onOpenPermissions()
-                    }
-                }) { Text("Grant") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRoleDialog = false }) { Text("Not now") }
-            }
+            dismissLabel = stringResource(R.string.g1_home_role_dialog_dismiss),
+            onDismiss = { showRoleDialog = false }
         )
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Urgent Ring") }) }) { padding ->
+    if (showHiddenNumbersInfo) {
+        HiddenNumbersSheet(onDismiss = { showHiddenNumbersInfo = false })
+    }
+
+    val heroTone = homeHeroTone(
+        featureEnabled = featureEnabled,
+        roleHeld = roleHeld,
+        whatsAppWorking = whatsAppWorking,
+        contactsGranted = contactsGranted,
+        notificationsEnabled = notificationsEnabled,
+        whatsAppNeedsAccess = whatsAppNeedsAccess
+    )
+    val heroBody = when {
+        !featureEnabled -> stringResource(R.string.g1_home_body_off)
+        !roleHeld && whatsAppWorking -> stringResource(R.string.dashboard_status_whatsapp_only)
+        !roleHeld -> stringResource(R.string.dashboard_status_missing_role)
+        whatsAppWorking -> stringResource(R.string.dashboard_status_with_whatsapp)
+        else -> stringResource(R.string.dashboard_status_ok)
+    }
+    val missingCount = listOf(!roleHeld, !contactsGranted, !notificationsEnabled, whatsAppNeedsAccess).count { it }
+
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = { BrandTopAppBar(title = stringResource(R.string.g1_home_title), scrollBehavior = scrollBehavior) }
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .toggleable(value = featureEnabled, role = Role.Switch, onValueChange = ::onFeatureToggle)
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Filled.NotificationsActive, contentDescription = null)
-                        Column {
-                            Text("Urgent Ring", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                when {
-                                    !featureEnabled -> stringResource(R.string.dashboard_status_off)
-                                    !roleHeld && whatsAppWorking -> stringResource(R.string.dashboard_status_whatsapp_only)
-                                    !roleHeld -> stringResource(R.string.dashboard_status_missing_role)
-                                    whatsAppWorking -> stringResource(R.string.dashboard_status_with_whatsapp)
-                                    else -> stringResource(R.string.dashboard_status_ok)
-                                },
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                    // The whole row is the toggle (one TalkBack label: "Urgent Ring, switch, on").
-                    Switch(checked = featureEnabled, onCheckedChange = null)
-                }
-            }
+            HomeHero(
+                tone = heroTone,
+                body = heroBody,
+                featureEnabled = featureEnabled,
+                onFeatureToggle = ::onFeatureToggle
+            )
 
-            if (featureEnabled && (!roleHeld || !contactsGranted || !notificationsEnabled || whatsAppNeedsAccess)) {
-                NotReadyCard(
+            if (featureEnabled && missingCount > 0) {
+                FinishSetupCard(
                     roleHeld = roleHeld,
                     contactsGranted = contactsGranted,
                     notificationsEnabled = notificationsEnabled,
@@ -246,266 +232,177 @@ fun DashboardScreen(
 
             if (autoSharingCount > 0) {
                 // Automatic location sharing must always be visible to the person whose location it is.
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenLocationShare),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Filled.LocationOn, contentDescription = null)
-                        Text(
-                            pluralStringResource(R.plurals.dashboard_auto_sharing, autoSharingCount, autoSharingCount),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
-            }
-
-            DashboardSection(title = "Manage") {
-                DashboardRow(Icons.Filled.PersonSearch, "Manage caller rules", onOpenRules)
-                DashboardRow(Icons.Filled.History, "View call activity", onOpenActivityLog)
-                DashboardRow(Icons.Filled.LocationOn, "Location sharing on missed calls", onOpenLocationShare)
-                DashboardRow(Icons.Filled.Shield, "Permissions setup", onOpenPermissions)
-            }
-
-            DashboardSection(title = stringResource(R.string.dashboard_section_membership)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenPlans)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Icon(
-                        Icons.Filled.WorkspacePremium,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.dashboard_plans_row), style = MaterialTheme.typography.bodyLarge)
-                        if (restoreSuggested) {
-                            Text(
-                                stringResource(R.string.dashboard_restore_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-                    PlanBadge(tier)
-                }
-            }
-
-            DashboardSection(title = "Settings") {
-                // showAddTilePrompt is only ever true on Android 13+ (see TileLogic).
-                if (showAddTilePrompt && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    AddTileRow(
-                        onAdd = {
-                            requestAddTile(context) { outcome ->
-                                when (outcome) {
-                                    AddTileOutcome.ADDED -> {
-                                        viewModel.setQsTileAdded()
-                                        Toast.makeText(context, R.string.add_qs_tile_added, Toast.LENGTH_SHORT).show()
-                                    }
-                                    AddTileOutcome.ALREADY_ADDED -> {
-                                        viewModel.setQsTileAdded()
-                                        Toast.makeText(context, R.string.add_qs_tile_already_added, Toast.LENGTH_SHORT).show()
-                                    }
-                                    AddTileOutcome.DECLINED -> viewModel.dismissAddTilePrompt()
-                                    AddTileOutcome.FAILED ->
-                                        Toast.makeText(context, R.string.add_qs_tile_failed, Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        },
-                        onDismiss = viewModel::dismissAddTilePrompt
-                    )
-                }
-                WhatsAppCallsRow(
-                    enabled = whatsAppCallsEnabled,
-                    needsAccess = whatsAppNeedsAccess,
-                    onToggle = ::onWhatsAppToggle,
-                    // Through the disclosure again: access may have been revoked long after it was shown.
-                    onGrantAccess = requestWhatsAppAccess
+                AutoSharingCard(
+                    text = pluralStringResource(R.plurals.dashboard_auto_sharing, autoSharingCount, autoSharingCount),
+                    onClick = onOpenLocationShare
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .toggleable(
-                            value = countWithheldCallers,
-                            role = Role.Switch,
-                            onValueChange = viewModel::setCountWithheldCallers
-                        )
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Count hidden / withheld numbers", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Off (recommended): calls with no caller ID never count and never ring through. " +
-                                "On: they count under the \"All callers\" rule, but every hidden caller shares " +
-                                "one counter, so unrelated private or spam calls can add up and ring through.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(checked = countWithheldCallers, onCheckedChange = null)
-                }
             }
 
-            DashboardSection(title = "Support") {
-                DashboardRow(Icons.AutoMirrored.Filled.HelpOutline, "Help & feedback", onOpenHelpFeedback)
-                DashboardRow(Icons.Filled.Favorite, stringResource(R.string.support_dashboard_row), onOpenSupport)
-            }
-
-            Text(
-                if (versionName.isNotEmpty()) "Urgent Ring — version $versionName" else "Urgent Ring",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp)
-                    .clickable {
-                        versionTapCount++
-                        if (versionTapCount >= TAPS_TO_REVEAL_DEBUG_LOG) {
-                            versionTapCount = 0
-                            onOpenDebugLog()
-                        }
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                QuickActionTile(
+                    icon = Icons.Filled.PersonAdd,
+                    title = stringResource(R.string.g1_home_quick_add),
+                    subtitle = stringResource(R.string.g1_home_quick_add_sub),
+                    onClick = onOpenRules,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+                QuickActionTile(
+                    icon = Icons.Filled.TaskAlt,
+                    title = stringResource(R.string.g1_home_quick_setup),
+                    subtitle = if (missingCount > 0) {
+                        pluralStringResource(R.plurals.g1_home_quick_setup_missing, missingCount, missingCount)
+                    } else {
+                        stringResource(R.string.g1_home_quick_setup_ok)
+                    },
+                    onClick = onOpenPermissions,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+            }
+
+            Column {
+                SectionLabel(stringResource(R.string.g1_home_section_features))
+                SectionList {
+                    UrListItem(
+                        headline = stringResource(R.string.g1_home_rules),
+                        supporting = stringResource(R.string.g1_home_rules_sub),
+                        leading = { IconTile(Icons.Filled.People) },
+                        trailing = { ChevronTrailing() },
+                        onClick = onOpenRules
+                    )
+                    ListDivider()
+                    UrListItem(
+                        headline = stringResource(R.string.g1_home_activity),
+                        supporting = stringResource(R.string.g1_home_activity_sub),
+                        leading = { IconTile(Icons.Filled.History) },
+                        trailing = { ChevronTrailing() },
+                        onClick = onOpenActivityLog
+                    )
+                    ListDivider()
+                    UrListItem(
+                        headline = stringResource(R.string.g1_home_location),
+                        supporting = stringResource(R.string.g1_home_location_sub),
+                        leading = { IconTile(Icons.Filled.LocationOn) },
+                        trailing = { ChevronTrailing() },
+                        onClick = onOpenLocationShare
+                    )
+                    ListDivider()
+                    UrListItem(
+                        headline = stringResource(R.string.dashboard_plans_row),
+                        // Restore hint is a real problem (a paid plan isn't applied), so it stays error-coloured.
+                        supporting = null,
+                        leading = { IconTile(Icons.Filled.WorkspacePremium) },
+                        trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                PlanBadge(tier)
+                                ChevronTrailing()
+                            }
+                        },
+                        onClick = onOpenPlans
+                    )
+                    if (restoreSuggested) {
+                        Text(
+                            stringResource(R.string.dashboard_restore_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(start = 72.dp, end = 16.dp, bottom = 12.dp)
+                        )
                     }
-            )
-        }
-    }
-}
+                }
+            }
 
-@Composable
-private fun NotReadyCard(
-    roleHeld: Boolean,
-    contactsGranted: Boolean,
-    notificationsEnabled: Boolean,
-    whatsAppNeedsAccess: Boolean,
-    onFix: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Filled.Warning, contentDescription = null)
-                Text("Not fully set up", style = MaterialTheme.typography.titleMedium)
-            }
-            if (!roleHeld) {
-                Text(
-                    "• Call screening is not granted (or another app took it) — no call can ring through.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            if (!contactsGranted) {
-                Text(
-                    "• Contacts access is off — calls from people saved in your contacts can't be screened.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            if (!notificationsEnabled) {
-                Text(
-                    "• Notifications are off — the incoming-call alert can't be shown.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            if (whatsAppNeedsAccess) {
-                Text(stringResource(R.string.dashboard_not_ready_notification_access), style = MaterialTheme.typography.bodyMedium)
-            }
-            Button(onClick = onFix) { Text("Fix in Permissions") }
-        }
-    }
-}
-
-@Composable
-private fun WhatsAppCallsRow(
-    enabled: Boolean,
-    needsAccess: Boolean,
-    onToggle: (Boolean) -> Unit,
-    onGrantAccess: () -> Unit
-) {
-    // TalkBack: "On, Notification access off" rather than just "On" while access is missing.
-    val accessOffState = stringResource(R.string.whatsapp_calls_state_access_off)
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .toggleable(value = enabled, role = Role.Switch, onValueChange = onToggle)
-                .then(if (needsAccess) Modifier.semantics { stateDescription = accessOffState } else Modifier)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Icon(
-                Icons.Filled.Call,
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.whatsapp_calls_title), style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    stringResource(R.string.whatsapp_calls_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (needsAccess) {
-                    Text(
-                        stringResource(R.string.whatsapp_calls_access_missing),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+            Column {
+                SectionLabel(stringResource(R.string.g1_home_section_preferences))
+                SectionList {
+                    // showAddTilePrompt is only ever true on Android 13+ (see TileLogic).
+                    if (showAddTilePrompt && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        AddTileRow(
+                            onAdd = {
+                                requestAddTile(context) { outcome ->
+                                    when (outcome) {
+                                        AddTileOutcome.ADDED -> {
+                                            viewModel.setQsTileAdded()
+                                            Toast.makeText(context, R.string.add_qs_tile_added, Toast.LENGTH_SHORT).show()
+                                        }
+                                        AddTileOutcome.ALREADY_ADDED -> {
+                                            viewModel.setQsTileAdded()
+                                            Toast.makeText(context, R.string.add_qs_tile_already_added, Toast.LENGTH_SHORT).show()
+                                        }
+                                        AddTileOutcome.DECLINED -> viewModel.dismissAddTilePrompt()
+                                        AddTileOutcome.FAILED ->
+                                            Toast.makeText(context, R.string.add_qs_tile_failed, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            onDismiss = viewModel::dismissAddTilePrompt
+                        )
+                        ListDivider()
+                    }
+                    WhatsAppCallsRow(
+                        enabled = whatsAppCallsEnabled,
+                        needsAccess = whatsAppNeedsAccess,
+                        onToggle = ::onWhatsAppToggle,
+                        // Through the disclosure again: access may have been revoked long after it was shown.
+                        onGrantAccess = requestWhatsAppAccess
+                    )
+                    ListDivider()
+                    HiddenNumbersRow(
+                        checked = countWithheldCallers,
+                        onCheckedChange = viewModel::setCountWithheldCallers,
+                        onInfo = { showHiddenNumbersInfo = true }
                     )
                 }
             }
-            Switch(checked = enabled, onCheckedChange = null)
-        }
-        if (needsAccess) {
-            TextButton(onClick = onGrantAccess, modifier = Modifier.padding(start = 54.dp, bottom = 4.dp)) {
-                Text(stringResource(R.string.whatsapp_calls_grant_access))
-            }
-        }
-    }
-}
 
-@Composable
-private fun AddTileRow(onAdd: () -> Unit, onDismiss: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(
-                role = Role.Button,
-                onClickLabel = stringResource(R.string.add_qs_tile_title),
-                onClick = onAdd
-            )
-            .padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Icon(
-            Icons.Filled.ToggleOn,
-            contentDescription = null,
-            modifier = Modifier.size(22.dp),
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(stringResource(R.string.add_qs_tile_title), style = MaterialTheme.typography.bodyLarge)
-            Text(
-                stringResource(R.string.add_qs_tile_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        IconButton(onClick = onDismiss) {
-            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.add_qs_tile_dismiss))
+            Column {
+                SectionLabel(stringResource(R.string.g1_home_section_help))
+                SectionList {
+                    UrListItem(
+                        headline = stringResource(R.string.g1_home_help),
+                        supporting = stringResource(R.string.g1_home_help_sub),
+                        leading = { IconTile(Icons.AutoMirrored.Filled.HelpOutline) },
+                        trailing = { ChevronTrailing() },
+                        onClick = onOpenHelpFeedback
+                    )
+                    ListDivider()
+                    UrListItem(
+                        headline = stringResource(R.string.support_dashboard_row),
+                        supporting = stringResource(R.string.g1_home_support_sub),
+                        leading = { IconTile(Icons.Filled.Favorite) },
+                        trailing = { ChevronTrailing() },
+                        onClick = onOpenSupport
+                    )
+                }
+            }
+
+            TextButton(
+                onClick = {
+                    versionTapCount++
+                    if (versionTapCount >= TAPS_TO_REVEAL_DEBUG_LOG) {
+                        versionTapCount = 0
+                        onOpenDebugLog()
+                    }
+                },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Text(
+                    if (versionName.isNotEmpty()) {
+                        stringResource(R.string.g1_home_version, versionName)
+                    } else {
+                        stringResource(R.string.g1_home_title)
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
     }
 }
@@ -531,36 +428,6 @@ private fun requestAddTile(context: Context, onResult: (AddTileOutcome) -> Unit)
         ) { resultCode -> onResult(TileLogic.addTileOutcome(resultCode)) }
     } catch (e: RuntimeException) {
         onResult(AddTileOutcome.FAILED)
-    }
-}
-
-@Composable
-private fun DashboardSection(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-        )
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column { content() }
-        }
-    }
-}
-
-@Composable
-private fun DashboardRow(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }
 

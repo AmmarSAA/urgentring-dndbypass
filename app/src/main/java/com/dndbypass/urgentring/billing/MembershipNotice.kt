@@ -26,6 +26,9 @@ data class MembershipNotice(
         PURCHASE_ELSEWHERE,
         RATE_LIMITED,
         TIER_REQUIRED,
+
+        /** The server owner switched the feature off for now: "Not available right now". */
+        FEATURE_DISABLED,
         CONFLICT,
         UNAVAILABLE,
         BILLING_UNAVAILABLE,
@@ -46,6 +49,7 @@ data class MembershipNotice(
             ApiErrorKind.PURCHASE_MISMATCH -> MembershipNotice(Kind.PURCHASE_ELSEWHERE)
             ApiErrorKind.RATE_LIMITED -> MembershipNotice(Kind.RATE_LIMITED, retryAfterSec = error.retryAfterSec)
             ApiErrorKind.TIER_REQUIRED -> MembershipNotice(Kind.TIER_REQUIRED, requiredTier = error.requiredTier)
+            ApiErrorKind.FEATURE_DISABLED -> MembershipNotice(Kind.FEATURE_DISABLED)
             ApiErrorKind.CONFLICT -> MembershipNotice(Kind.CONFLICT)
             ApiErrorKind.UNAVAILABLE -> MembershipNotice(Kind.UNAVAILABLE)
             ApiErrorKind.UPSTREAM, ApiErrorKind.SERVER, ApiErrorKind.BAD_RESPONSE -> MembershipNotice(Kind.SERVER_ERROR)

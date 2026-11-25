@@ -26,6 +26,13 @@ export interface SendRequest {
 
 export type WaRoute = 'own' | 'cloud_api' | 'pool';
 
+export interface Features {
+  waPool: boolean;
+  waOwnLink: boolean;
+  waCloud: boolean;
+  telegram: boolean;
+}
+
 export interface ChannelResult {
   channel: Channel;
   status: 'sent' | 'queued' | 'skipped' | 'failed';
@@ -61,15 +68,25 @@ export class SendService {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** Server-wide feature switches (GET /v1/me `features`). Off means hidden in the app and never routed to. */
+  features(): Features {
+    return {
+      waPool: this.cfg.FEATURE_WA_POOL && this.pool !== null,
+      waOwnLink: this.cfg.FEATURE_WA_OWN_LINK && this.userLinks !== null,
+      waCloud: this.cloud?.enabled === true,
+      telegram: this.telegram.enabled,
+    };
+  }
+
   /** WhatsApp routes available right now for a tier/device (used by GET /v1/me as well). */
   whatsappRoutes(deviceId: string, tier: Tier): WaRoute[] {
     const routes: WaRoute[] = [];
     if (!hasTier(tier, 'basic')) return routes;
     if (tier === 'pro') {
-      if (this.userLinks?.openSession(deviceId)) routes.push('own');
+      if (this.cfg.FEATURE_WA_OWN_LINK && this.userLinks?.openSession(deviceId)) routes.push('own');
       if (this.cloud?.enabled) routes.push('cloud_api');
     }
-    if (this.pool?.hasCapacity) routes.push('pool');
+    if (this.cfg.FEATURE_WA_POOL && this.pool?.hasCapacity) routes.push('pool');
     return routes;
   }
 
@@ -185,7 +202,7 @@ export class SendService {
 
     const routes = this.whatsappRoutes(deviceId, tier);
     // Pool may be recovering (numbers reconnecting); still allow queueing if any pool number exists.
-    if (!routes.includes('pool') && this.pool?.hasCapacity) routes.push('pool');
+    if (this.cfg.FEATURE_WA_POOL && !routes.includes('pool') && this.pool?.hasCapacity) routes.push('pool');
     if (!routes.length) return { channel: 'whatsapp', status: 'failed', error: 'no_route' };
 
     const row = this.limits.record(deviceId, subject, 'whatsapp', null, rh, 'queued');

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Redesign group 3: urgent alert, call activity, help, support, debug logs.
+         strings.xml keeps its existing keys; new and moved literals live here. -->
+
+    <!-- Full-screen urgent alert -->
+    <string name="g3_alert_brand">Urgent Ring</string>
+    <string name="g3_alert_decline">Decline</string>
+    <string name="g3_alert_answer">Answer</string>
+    <string name="g3_alert_answer_failed">Couldn\'t answer from here. Use your phone\'s call screen.</string>
+    <string name="g3_alert_decline_failed">Couldn\'t decline from here. Use your phone\'s call screen.</string>
+    <string name="g3_alert_not_ringing">This call is no longer ringing</string>
+    <string name="g3_alert_no_caller_id">No caller ID</string>
+    <string name="g3_alert_not_in_contacts">Not in your contacts</string>
+
+    <!-- Call activity -->
+    <string name="g3_activity_title">Call activity</string>
+    <string name="g3_activity_today">Today</string>
+    <string name="g3_activity_yesterday">Yesterday</string>
+    <string name="g3_activity_rang_through">Rang through</string>
+    <string name="g3_activity_stayed_silent">Stayed silent</string>
+    <string name="g3_activity_location_line">Location via %1$s: %2$s</string>
+    <string name="g3_activity_empty_title">No calls yet</string>
+    <string name="g3_activity_footer">Calls are kept for 7 days.</string>
+
+    <!-- Help & feedback -->
+    <string name="g3_help_title">Help &amp; feedback</string>
+    <string name="g3_help_faq_label">Common questions</string>
+    <string name="g3_help_faq_expand">Show answer</string>
+    <string name="g3_help_faq_collapse">Hide answer</string>
+    <string name="g3_help_faq1_q">Why didn\'t a call ring through?</string>
+    <string name="g3_help_faq1_a">Callers without their own rule ring through only when they call again soon (by default, the 3rd call within 10 minutes). Urgent Ring must also be your call-screening app, and calls from saved contacts need Contacts access. Setup check on the Dashboard shows anything missing.</string>
+    <string name="g3_help_faq2_q">It stops working after a few days</string>
+    <string name="g3_help_faq2_a">Some phones put apps to sleep to save battery. Allow the battery exemption in Setup check. On some phones, such as Xiaomi, OnePlus, Oppo or Vivo, also allow Urgent Ring in the phone\'s own battery or autostart settings.</string>
+    <string name="g3_help_faq3_q">The full-screen alert doesn\'t show</string>
+    <string name="g3_help_faq3_a">On Android 14 and later, full-screen alerts need their own permission, and notifications must be allowed. You can turn both on from Setup check.</string>
+    <string name="g3_help_contact_label">Contact us</string>
+    <string name="g3_help_contact_intro">Have an idea for the app, or run into a problem? We\'d like to hear from you.</string>
+    <string name="g3_help_request_feature">Request a feature</string>
+    <string name="g3_help_request_feature_sub">Tell us what would help</string>
+    <string name="g3_help_send_feedback">Send feedback</string>
+    <string name="g3_help_send_feedback_sub">Problems, ideas or anything else</string>
+    <string name="g3_help_email_note">Emails go to %1$s with your app version, Android version and phone model. You see everything before sending.</string>
+    <string name="g3_help_privacy_label">Privacy</string>
+    <string name="g3_help_privacy">Privacy policy</string>
+    <string name="g3_help_privacy_sub">Call numbers, contacts and location stay on your phone unless you choose to send your location to someone</string>
+    <string name="g3_help_subject_feature">Urgent Ring — Feature request</string>
+    <string name="g3_help_subject_feedback">Urgent Ring — Feedback</string>
+    <string name="g3_help_no_email">No email app found. Contact us at %1$s</string>
+    <string name="g3_help_no_browser">No browser app found. The policy is at %1$s</string>
+    <string name="g3_opens_externally">Opens in another app</string>
+
+    <!-- Support -->
+    <string name="g3_support_header">Help others find Urgent Ring</string>
+    <string name="g3_support_ways_label">Ways to help</string>
+    <string name="g3_support_rate_sub">Helps others find it</string>
+    <string name="g3_support_share_sub">Send the Play Store link</string>
+
+    <!-- Debug logs -->
+    <string name="g3_debug_title">Debug logs</string>
+    <string name="g3_debug_intro">What Urgent Ring decided for recent calls. Phone numbers are masked (***567). Copies run oldest first.</string>
+    <string name="g3_debug_copy">Copy</string>
+    <string name="g3_debug_copied">Copied %1$d log lines to clipboard</string>
+    <string name="g3_debug_clear">Clear logs</string>
+    <string name="g3_debug_more">More options</string>
+    <string name="g3_debug_empty_title">No log entries yet</string>
+    <string name="g3_debug_empty_body">Turn on Urgent Ring on the Dashboard, make a test call, then come back here.</string>
+    <string name="g3_debug_failed_line">Failed</string>
+    <string name="g3_debug_clip_label">Urgent Ring debug logs</string>
+</resources>

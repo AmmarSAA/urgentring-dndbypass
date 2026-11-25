@@ -37,6 +37,25 @@ data class TelegramChat(val chatId: String, val type: String)
 
 data class TelegramInfo(val available: Boolean, val linked: Boolean, val chats: List<TelegramChat>)
 
+/**
+ * Server-wide feature switches (GET /v1/me and GET /v1/features `features`). The server owner can
+ * turn the WhatsApp-Web features ([waPool], [waOwnLink]) off without an app update. A server that
+ * predates the field sends none, and a missing flag means on, so older servers keep working.
+ */
+data class ServerFeatures(
+    /** Basic: WhatsApp from Urgent Ring's shared numbers. */
+    val waPool: Boolean = true,
+    /** Pro: link my own WhatsApp. */
+    val waOwnLink: Boolean = true,
+    /** Pro: the official WhatsApp Business (Cloud API) route. */
+    val waCloud: Boolean = true,
+    val telegram: Boolean = true
+) {
+    companion object {
+        val ALL_ON = ServerFeatures()
+    }
+}
+
 data class SendLimits(val perHour: Int?, val perDay: Int?, val perRecipientPerHour: Int?, val distinctRecipientsPerDay: Int?)
 
 data class MeResponse(
@@ -48,7 +67,8 @@ data class MeResponse(
     val subscriptionState: String?,
     val whatsApp: WhatsAppInfo,
     val telegram: TelegramInfo,
-    val limits: SendLimits?
+    val limits: SendLimits?,
+    val features: ServerFeatures = ServerFeatures.ALL_ON
 )
 
 data class VerifyResponse(
@@ -172,7 +192,23 @@ object ApiJson {
             ),
             limits = limits?.let {
                 SendLimits(it.optIntOrNull("perHour"), it.optIntOrNull("perDay"), it.optIntOrNull("perRecipientPerHour"), it.optIntOrNull("distinctRecipientsPerDay"))
-            }
+            },
+            features = parseFeatureFlags(json.optObject("features"))
+        )
+    }
+
+    /** GET /v1/features: `{ "features": { ... } }`. */
+    fun parseFeatures(body: String): ServerFeatures = parseFeatureFlags(JSONObject(body).optObject("features"))
+
+    /** Absent object or absent / non-boolean flag = on (servers from before the switches existed). */
+    private fun parseFeatureFlags(json: JSONObject?): ServerFeatures {
+        if (json == null) return ServerFeatures.ALL_ON
+        fun flag(name: String): Boolean = (json.opt(name) as? Boolean) ?: true
+        return ServerFeatures(
+            waPool = flag("waPool"),
+            waOwnLink = flag("waOwnLink"),
+            waCloud = flag("waCloud"),
+            telegram = flag("telegram")
         )
     }
 

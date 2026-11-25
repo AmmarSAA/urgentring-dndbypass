@@ -76,6 +76,8 @@ android {
         // build that sells plans. While it ends in ".invalid" the app treats the server as not
         // configured: server channels show as "coming soon" and the paywall can't start a purchase.
         debug {
+            // Installs next to the Play build on test phones instead of replacing it.
+            applicationIdSuffix = ".debug"
             buildConfigField("boolean", "AUTO_SMS_AVAILABLE", "true")
             buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:8080\"")
         }

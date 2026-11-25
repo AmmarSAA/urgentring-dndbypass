@@ -191,6 +191,9 @@ export async function buildApp(deps: AppDeps): Promise<{ app: FastifyInstance; s
 
   app.get('/healthz', { config: { rateLimit: false } }, async () => ({ ok: true }));
 
+  // No auth: lets the paywall hide switched-off features before the install has registered.
+  app.get('/v1/features', async () => ({ features: send.features() }));
+
   // ---------- devices ----------
   app.post(
     '/v1/devices',
@@ -221,6 +224,7 @@ export async function buildApp(deps: AppDeps): Promise<{ app: FastifyInstance; s
       tierExpiresAt: eff.expiresAt,
       productId: eff.productId,
       subscriptionState: eff.subscriptionState,
+      features: send.features(),
       channels: {
         whatsapp: {
           available: hasTier(eff.tier, 'basic') && routes.length > 0,
@@ -327,6 +331,10 @@ export async function buildApp(deps: AppDeps): Promise<{ app: FastifyInstance; s
     return userLinks;
   };
   app.post('/v1/whatsapp/link', { preHandler: auth }, async (req) => {
+    // Remote kill switch. GET and DELETE stay available so an existing link can still be seen and removed.
+    if (!cfg.FEATURE_WA_OWN_LINK) {
+      throw new ApiError(403, 'feature_disabled', 'Linking your own WhatsApp is not available right now', { feature: 'waOwnLink' });
+    }
     requireTier(entitlements.tierOf(req.device!.id), 'pro');
     const b = parse(linkWaBody, req.body);
     const r = await needUserLinks().link(req.device!.id, b.phoneNumber);

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window / splash colours matching the Compose theme surface (ui/theme/Color.kt),
+         so the blank frame before Compose draws doesn't flash white or black. -->
+    <color name="ur_window_bg">#FFF8F7</color>
+    <color name="ur_splash_icon_bg">#FFDAD5</color>
+    <!-- Bell colour on the splash icon tile (onPrimaryContainer). -->
+    <color name="ur_splash_icon_fg">#73342C</color>
+</resources>

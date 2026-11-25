@@ -457,6 +457,9 @@
     <string name="notice_tier_required">This needs the %1$s plan.</string>
     <string name="notice_conflict">Already linked or linking. Unlink first, then try again.</string>
     <string name="notice_unavailable">This isn\'t available on the server right now. Please try again later.</string>
+    <!-- A feature the server owner has switched off remotely (shared numbers, Link my WhatsApp). -->
+    <string name="feature_unavailable_now">Not available right now.</string>
+    <string name="wa_link_unavailable">Not available right now. Linking your own WhatsApp is switched off for now, and a linked number isn\'t used for messages. You can still unlink it.</string>
     <string name="notice_billing_unavailable">Google Play billing isn\'t available on this device or account.</string>
     <string name="notice_product_unavailable">This plan isn\'t available from Google Play right now.</string>
     <string name="notice_already_owned">You already have this plan. Restoring it…</string>

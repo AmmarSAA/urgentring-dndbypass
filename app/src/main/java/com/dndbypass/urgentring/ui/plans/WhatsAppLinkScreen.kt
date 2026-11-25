@@ -13,30 +13,31 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,14 +54,24 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dndbypass.urgentring.R
 import com.dndbypass.urgentring.backend.WhatsAppLinkState
 import com.dndbypass.urgentring.billing.LinkFormat
+import com.dndbypass.urgentring.ui.common.BlockButton
+import com.dndbypass.urgentring.ui.common.CalloutCard
+import com.dndbypass.urgentring.ui.common.CardTone
+import com.dndbypass.urgentring.ui.common.HeroStatusCard
+import com.dndbypass.urgentring.ui.common.HeroTone
+import com.dndbypass.urgentring.ui.common.StatusLine
+import com.dndbypass.urgentring.ui.common.UrAlertDialog
+import com.dndbypass.urgentring.ui.common.UrCard
+import com.dndbypass.urgentring.ui.common.UrTopAppBar
+import com.dndbypass.urgentring.ui.theme.UrMono
 import kotlinx.coroutines.delay
 
 @Composable
@@ -71,6 +82,7 @@ fun WhatsAppLinkScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsState()
+    val featureOn by viewModel.featureOnState.collectAsState()
     var accepted by rememberSaveable { mutableStateOf(false) }
     var phone by rememberSaveable { mutableStateOf("") }
     var phoneError by remember { mutableStateOf(false) }
@@ -92,62 +104,67 @@ fun WhatsAppLinkScreen(
         state.status == WhatsAppLinkState.BANNED
 
     if (confirmUnlink) {
-        AlertDialog(
-            onDismissRequest = { confirmUnlink = false },
-            title = { Text(stringResource(R.string.wa_link_unlink_title)) },
-            text = { Text(stringResource(R.string.wa_link_unlink_body)) },
-            confirmButton = {
-                Button(onClick = {
-                    confirmUnlink = false
-                    viewModel.unlink()
-                }) { Text(stringResource(R.string.wa_link_unlink_confirm)) }
+        UrAlertDialog(
+            title = stringResource(R.string.wa_link_unlink_title),
+            text = stringResource(R.string.wa_link_unlink_body),
+            confirmLabel = stringResource(R.string.wa_link_unlink_confirm),
+            onConfirm = {
+                confirmUnlink = false
+                viewModel.unlink()
             },
-            dismissButton = { TextButton(onClick = { confirmUnlink = false }) { Text(stringResource(R.string.wa_link_cancel)) } }
+            onDismiss = { confirmUnlink = false },
+            dismissLabel = stringResource(R.string.wa_link_cancel),
+            icon = Icons.Filled.LinkOff,
+            destructive = true
         )
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.wa_link_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.plans_back))
-                    }
-                }
-            )
-        }
+        topBar = { UrTopAppBar(title = stringResource(R.string.wa_link_title), onBack = onBack) }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(stringResource(R.string.wa_link_intro), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(R.string.wa_link_intro),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             if (!viewModel.tierAllows) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                CalloutCard(
+                    tone = CardTone.Secondary,
+                    icon = Icons.Filled.WorkspacePremium,
+                    title = null,
+                    body = stringResource(R.string.wa_link_needs_pro)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.wa_link_needs_pro), style = MaterialTheme.typography.bodyMedium)
-                        Button(onClick = onOpenPlans) { Text(stringResource(R.string.telegram_open_plans)) }
-                    }
+                    Button(onClick = onOpenPlans) { Text(stringResource(R.string.telegram_open_plans)) }
                 }
                 return@Column
             }
 
-            if (state.loading) CircularProgressIndicator()
+            if (state.loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
 
             state.notice?.let {
-                Text(noticeText(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                CalloutCard(tone = CardTone.Error, icon = Icons.Filled.ErrorOutline, title = null, body = noticeText(it))
             }
             if (state.conflict) {
                 OutlinedButton(onClick = viewModel::startOver, enabled = !state.busy) { Text(stringResource(R.string.wa_link_start_over)) }
+            }
+
+            // Switched off on the server: an existing link stays visible so it can be removed.
+            if (!featureOn && (linkedish || pairing || expired)) {
+                CalloutCard(
+                    tone = CardTone.Tertiary,
+                    icon = Icons.Filled.Info,
+                    title = null,
+                    body = stringResource(R.string.wa_link_unavailable)
+                )
             }
 
             when {
@@ -171,38 +188,59 @@ fun WhatsAppLinkScreen(
                     onOpenWhatsApp = { openWhatsApp(context) }
                 )
 
-                expired -> Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.wa_link_expired), style = MaterialTheme.typography.bodyMedium)
-                        Button(onClick = {
-                            viewModel.startOver()
-                            // Same number again if we still have it; otherwise the form asks for it.
-                            if (LinkFormat.toE164(phone) != null) viewModel.requestCode(phone)
-                        }, enabled = !state.busy) { Text(stringResource(R.string.wa_link_new_code)) }
+                expired -> UrCard(tone = CardTone.Low) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatusLine(text = stringResource(R.string.wa_link_expired), icon = Icons.Filled.Timer)
+                        if (featureOn) {
+                            Button(onClick = {
+                                viewModel.startOver()
+                                // Same number again if we still have it; otherwise the form asks for it.
+                                if (LinkFormat.toE164(phone) != null) viewModel.requestCode(phone)
+                            }, enabled = !state.busy) { Text(stringResource(R.string.wa_link_new_code)) }
+                        } else {
+                            // Switched off on the server: a new code would only fail, so just clear the old one.
+                            OutlinedButton(onClick = viewModel::unlink, enabled = !state.busy) {
+                                Text(stringResource(R.string.wa_link_start_over))
+                            }
+                        }
                     }
                 }
 
-                pairing -> Card(modifier = Modifier.fillMaxWidth()) {
+                pairing -> UrCard(tone = CardTone.Low) {
                     // Pairing started earlier (e.g. before the app was closed) and its code is gone.
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.wa_link_waiting), style = MaterialTheme.typography.bodyMedium)
                         OutlinedButton(onClick = viewModel::unlink, enabled = !state.busy) { Text(stringResource(R.string.wa_link_start_over)) }
                     }
                 }
 
+                // Nothing linked and linking is switched off: no form to fill in.
+                !featureOn -> CalloutCard(
+                    tone = CardTone.Low,
+                    icon = Icons.Filled.Info,
+                    title = null,
+                    body = stringResource(R.string.feature_unavailable_now)
+                )
+
                 else -> {
                     if (state.status == WhatsAppLinkState.LOGGED_OUT) {
-                        Text(stringResource(R.string.wa_link_status_logged_out), color = MaterialTheme.colorScheme.error)
+                        CalloutCard(
+                            tone = CardTone.Error,
+                            icon = Icons.Filled.LinkOff,
+                            title = null,
+                            body = stringResource(R.string.wa_link_status_logged_out)
+                        )
                     } else if (!state.loading) {
-                        Text(stringResource(R.string.wa_link_status_none), style = MaterialTheme.typography.bodyMedium)
+                        StatusLine(
+                            text = stringResource(R.string.wa_link_status_none),
+                            icon = Icons.Filled.Link,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     // Said plainly, and accepted explicitly, before anything is linked.
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    UrCard(tone = CardTone.Tertiary) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Icon(Icons.Filled.Warning, contentDescription = null)
                                 Text(stringResource(R.string.wa_link_warning_title), style = MaterialTheme.typography.titleMedium)
                             }
@@ -238,11 +276,11 @@ fun WhatsAppLinkScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Button(
+                    BlockButton(
+                        text = stringResource(R.string.wa_link_get_code),
                         onClick = { if (!viewModel.requestCode(phone)) phoneError = true },
-                        enabled = accepted && phone.isNotBlank() && !state.busy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.wa_link_get_code)) }
+                        enabled = accepted && phone.isNotBlank() && !state.busy
+                    )
                 }
             }
         }
@@ -251,16 +289,14 @@ fun WhatsAppLinkScreen(
 
 @Composable
 private fun StatusCard(text: String, warn: Boolean, busy: Boolean, onUnlink: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (warn) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
-        )
+    HeroStatusCard(
+        tone = if (warn) HeroTone.Attention else HeroTone.Ready,
+        icon = Icons.Filled.Link,
+        status = stringResource(if (warn) R.string.g2_link_status_attention else R.string.g2_link_status_linked),
+        title = stringResource(R.string.wa_link_title),
+        body = text
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text, style = MaterialTheme.typography.bodyLarge)
-            OutlinedButton(onClick = onUnlink, enabled = !busy) { Text(stringResource(R.string.wa_link_unlink)) }
-        }
+        OutlinedButton(onClick = onUnlink, enabled = !busy) { Text(stringResource(R.string.wa_link_unlink)) }
     }
 }
 
@@ -273,9 +309,9 @@ private fun PairingCodeCard(
     onOpenWhatsApp: () -> Unit
 ) {
     val description = stringResource(R.string.wa_link_code_description, code.toList().joinToString(" "))
-    Card(modifier = Modifier.fillMaxWidth()) {
+    UrCard(tone = CardTone.Tonal) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -291,16 +327,17 @@ private fun PairingCodeCard(
                     group.forEach { char ->
                         Surface(
                             shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
                             modifier = Modifier.width(32.dp)
                         ) {
                             Text(
                                 char.toString(),
                                 style = MaterialTheme.typography.headlineSmall,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = UrMono,
                                 fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(vertical = 8.dp),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -316,14 +353,14 @@ private fun PairingCodeCard(
                 Button(onClick = onOpenWhatsApp) { Text(stringResource(R.string.wa_link_open_whatsapp)) }
             }
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.wa_link_steps_title), style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.wa_link_steps_title), style = MaterialTheme.typography.titleSmall)
                 Text(stringResource(R.string.wa_link_step1), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.wa_link_step2), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.wa_link_step3), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.wa_link_step4), style = MaterialTheme.typography.bodyMedium)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircularProgressIndicator(modifier = Modifier.width(20.dp))
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 Text(
                     stringResource(if (connecting) R.string.wa_link_connecting else R.string.wa_link_waiting),
                     style = MaterialTheme.typography.bodyMedium

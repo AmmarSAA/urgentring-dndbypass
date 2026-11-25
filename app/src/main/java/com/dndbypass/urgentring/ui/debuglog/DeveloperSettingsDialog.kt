@@ -4,6 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeveloperMode
+import androidx.compose.material3.Icon
+import androidx.compose.ui.text.style.TextAlign
+import com.dndbypass.urgentring.ui.theme.UrMono
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
@@ -47,7 +54,16 @@ fun DeveloperSettingsDialog(onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.dev_settings_title)) },
+        icon = { Icon(Icons.Outlined.DeveloperMode, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
+        title = {
+            Text(
+                stringResource(R.string.dev_settings_title),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge,
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -63,17 +79,26 @@ fun DeveloperSettingsDialog(onDismiss: () -> Unit) {
                     } else {
                         stringResource(R.string.dev_base_url_not_configured)
                     },
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     deviceId?.let { stringResource(R.string.dev_device_id, it) } ?: stringResource(R.string.dev_device_none),
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = UrMono,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text(stringResource(R.string.dev_plan_override), style = MaterialTheme.typography.labelLarge)
+                Text(
+                    stringResource(R.string.dev_plan_override),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
                 (listOf<Tier?>(null) + Tier.entries).forEach { option ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .selectable(selected = override == option, role = Role.RadioButton, onClick = { override = option }),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

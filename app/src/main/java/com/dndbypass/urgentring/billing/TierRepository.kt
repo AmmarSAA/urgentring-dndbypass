@@ -7,6 +7,7 @@ import com.dndbypass.urgentring.backend.ApiResult
 import com.dndbypass.urgentring.backend.BackendClient
 import com.dndbypass.urgentring.backend.MeResponse
 import com.dndbypass.urgentring.backend.OwnNumber
+import com.dndbypass.urgentring.backend.ServerFeatures
 import com.dndbypass.urgentring.backend.Tier
 import com.dndbypass.urgentring.backend.VerifyResponse
 import com.dndbypass.urgentring.backend.WhatsAppLinkState
@@ -31,6 +32,8 @@ data class MembershipState(
     val whatsAppOwnStatus: WhatsAppLinkState = WhatsAppLinkState.NONE,
     val whatsAppOwnMasked: String? = null,
     val lastRefreshMillis: Long = 0L,
+    /** The server's remote feature switches, as last reported (all on until it says otherwise). */
+    val serverFeatures: ServerFeatures = ServerFeatures.ALL_ON,
     /** Debug builds only: a plan forced from the developer settings, for testing local gating. */
     val debugOverride: Tier? = null
 )
@@ -70,8 +73,13 @@ object MembershipLogic {
         whatsAppRoutes = me.whatsApp.routes,
         whatsAppOwnStatus = me.whatsApp.ownNumber?.status ?: WhatsAppLinkState.NONE,
         whatsAppOwnMasked = me.whatsApp.ownNumber?.phoneMasked,
-        lastRefreshMillis = now
+        lastRefreshMillis = now,
+        serverFeatures = me.features
     )
+
+    /** Forgetting the device (deleted / re-registered) forgets the plan, not the server's switches. */
+    fun cleared(previous: MembershipState): MembershipState =
+        MembershipState(debugOverride = previous.debugOverride, serverFeatures = previous.serverFeatures)
 
     fun fromVerify(previous: MembershipState, verify: VerifyResponse, now: Long): MembershipState = previous.copy(
         serverTier = verify.tier,
@@ -111,6 +119,16 @@ class TierRepository private constructor(context: Context) {
         return result
     }
 
+    /**
+     * GET /v1/features, unauthenticated, for an install that never registered (so the paywall
+     * doesn't advertise a switched-off feature). Only called from the Plans screen: free users
+     * still don't contact the server in the background, and nothing is registered.
+     */
+    suspend fun refreshFeatures(client: BackendClient = BackendClient.get(appContext)) {
+        val result = client.features()
+        if (result is ApiResult.Success) updateAndSave { it.copy(serverFeatures = result.value) }
+    }
+
     suspend fun refreshIfStale(): ApiResult<MeResponse>? =
         if (MembershipLogic.isStale(_state.value, System.currentTimeMillis())) refresh() else null
 
@@ -127,7 +145,7 @@ class TierRepository private constructor(context: Context) {
     }
 
     /** The server no longer has this device (it was deleted, or registration was reset). */
-    fun clear() = updateAndSave { MembershipState(debugOverride = it.debugOverride) }
+    fun clear() = updateAndSave { MembershipLogic.cleared(it) }
 
     fun setDebugOverride(tier: Tier?) {
         if (!BuildConfig.DEBUG) return
@@ -154,6 +172,12 @@ class TierRepository private constructor(context: Context) {
         },
         whatsAppOwnMasked = prefs.getString(KEY_WA_MASKED, null),
         lastRefreshMillis = prefs.getLong(KEY_REFRESHED, 0L),
+        serverFeatures = ServerFeatures(
+            waPool = prefs.getBoolean(KEY_F_WA_POOL, true),
+            waOwnLink = prefs.getBoolean(KEY_F_WA_OWN_LINK, true),
+            waCloud = prefs.getBoolean(KEY_F_WA_CLOUD, true),
+            telegram = prefs.getBoolean(KEY_F_TELEGRAM, true)
+        ),
         debugOverride = if (BuildConfig.DEBUG) prefs.getString(KEY_DEBUG_OVERRIDE, null)?.let { Tier.fromWire(it) } else null
     )
 
@@ -170,6 +194,10 @@ class TierRepository private constructor(context: Context) {
             .putString(KEY_WA_OWN, state.whatsAppOwnStatus.wire)
             .putString(KEY_WA_MASKED, state.whatsAppOwnMasked)
             .putLong(KEY_REFRESHED, state.lastRefreshMillis)
+            .putBoolean(KEY_F_WA_POOL, state.serverFeatures.waPool)
+            .putBoolean(KEY_F_WA_OWN_LINK, state.serverFeatures.waOwnLink)
+            .putBoolean(KEY_F_WA_CLOUD, state.serverFeatures.waCloud)
+            .putBoolean(KEY_F_TELEGRAM, state.serverFeatures.telegram)
             .putString(KEY_DEBUG_OVERRIDE, state.debugOverride?.wire)
             .apply()
     }
@@ -188,6 +216,10 @@ class TierRepository private constructor(context: Context) {
         private const val KEY_WA_MASKED = "whatsapp_own_masked"
         private const val KEY_REFRESHED = "refreshed_at"
         private const val KEY_DEBUG_OVERRIDE = "debug_override"
+        private const val KEY_F_WA_POOL = "feature_wa_pool"
+        private const val KEY_F_WA_OWN_LINK = "feature_wa_own_link"
+        private const val KEY_F_WA_CLOUD = "feature_wa_cloud"
+        private const val KEY_F_TELEGRAM = "feature_telegram"
 
         @Volatile
         private var instance: TierRepository? = null

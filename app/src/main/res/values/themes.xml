@@ -3,6 +3,6 @@
          The dark variant lives in values-night/themes.xml. MainActivity calls
          enableEdgeToEdge(), which picks status/navigation bar icon contrast per mode. -->
     <style name="Theme.UrgentRing" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowBackground">@color/ur_window_bg</item>
     </style>
 </resources>

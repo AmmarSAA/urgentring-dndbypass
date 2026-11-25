@@ -1,6 +1,8 @@
 package com.dndbypass.urgentring.billing
 
+import com.dndbypass.urgentring.backend.ServerFeatures
 import com.dndbypass.urgentring.backend.Tier
+import com.dndbypass.urgentring.backend.WhatsAppLinkState
 import com.dndbypass.urgentring.locationshare.channel.ChannelGate
 import com.dndbypass.urgentring.locationshare.channel.LocationChannelType
 
@@ -68,6 +70,40 @@ enum class PlanFeature(val minimumTier: Tier) {
 
     /** Own number / official route first, so Pro messages don't wait in the shared-number queue. */
     PRIORITY(Tier.PRO)
+}
+
+/**
+ * What the server's remote switches ([ServerFeatures]) allow. The owner can turn the
+ * WhatsApp-Web features off at any time; the app then stops offering them. Pure, unit tested.
+ */
+object FeatureGate {
+
+    /** Whether a plan card may list [feature]: never advertise what the server has switched off. */
+    fun offered(feature: PlanFeature, features: ServerFeatures): Boolean = when (feature) {
+        PlanFeature.WHATSAPP_SHARED -> features.waPool
+        PlanFeature.WHATSAPP_OWN_NUMBER -> features.waOwnLink
+        PlanFeature.WHATSAPP_OFFICIAL -> features.waCloud
+        PlanFeature.PRIORITY -> features.waOwnLink || features.waCloud
+        PlanFeature.TELEGRAM -> features.telegram
+        else -> true
+    }
+
+    /**
+     * Whether the server has any WhatsApp route switched on for [tier]: the shared numbers, or for
+     * Pro the official route or an already linked own number. Tier rules are [PlanCatalog.allows].
+     */
+    fun whatsAppServerUsable(tier: Tier, features: ServerFeatures, ownStatus: WhatsAppLinkState): Boolean =
+        features.waPool ||
+            // The server only routes "own" through an OPEN session (send.whatsappRoutes → openSession),
+            // so CLOSED/CONNECTING must not make the channel look ready.
+            (tier.includes(Tier.PRO) && (features.waCloud || (features.waOwnLink && ownStatus == WhatsAppLinkState.OPEN)))
+
+    /**
+     * Whether to show the "Link my WhatsApp" entry. Hidden while switched off, unless a number is
+     * still linked or half-linked: then it stays so the user can see that and unlink.
+     */
+    fun showOwnLinkEntry(features: ServerFeatures, ownStatus: WhatsAppLinkState): Boolean =
+        features.waOwnLink || (ownStatus != WhatsAppLinkState.NONE && ownStatus != WhatsAppLinkState.UNKNOWN)
 }
 
 /** The channel gate backed by the membership tier ([ChannelGates.current] is set to one of these). */

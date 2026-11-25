@@ -16,8 +16,12 @@ import com.dndbypass.urgentring.billing.TierRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -44,6 +48,15 @@ class WhatsAppLinkViewModel(app: Application) : AndroidViewModel(app) {
     private var pollJob: Job? = null
 
     val tierAllows: Boolean get() = tiers.effectiveTier().includes(Tier.PRO)
+
+    /** False when the server owner switched own-number linking off (GET /v1/me `features.waOwnLink`). */
+    val featureOn: Boolean get() = tiers.state.value.serverFeatures.waOwnLink
+
+    /** [featureOn] as observed state, so a /v1/me refresh from anywhere updates the open screen. */
+    val featureOnState: StateFlow<Boolean> = tiers.state
+        .map { it.serverFeatures.waOwnLink }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, featureOn)
 
     init {
         if (tierAllows) {
@@ -75,12 +88,16 @@ class WhatsAppLinkViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     startPolling()
                 }
-                is ApiResult.Failure -> _state.update {
-                    it.copy(
-                        busy = false,
-                        notice = MembershipNotice.forApiError(result.error),
-                        conflict = result.error.kind == ApiErrorKind.CONFLICT
-                    )
+                is ApiResult.Failure -> {
+                    // Switched off since the last refresh: learn it, so the screen stops offering it.
+                    if (result.error.kind == ApiErrorKind.FEATURE_DISABLED) runCatching { tiers.refresh(client) }
+                    _state.update {
+                        it.copy(
+                            busy = false,
+                            notice = MembershipNotice.forApiError(result.error),
+                            conflict = result.error.kind == ApiErrorKind.CONFLICT
+                        )
+                    }
                 }
             }
         }

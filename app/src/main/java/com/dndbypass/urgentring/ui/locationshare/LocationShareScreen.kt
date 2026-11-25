@@ -11,37 +11,34 @@ import android.net.Uri
 import android.os.Build
 import android.provider.ContactsContract
 import android.provider.Settings
-import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.FamilyRestroom
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -51,12 +48,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -78,29 +75,29 @@ import com.dndbypass.urgentring.locationshare.channel.ServerSendLogic
 import com.dndbypass.urgentring.backend.BackendConfig
 import com.dndbypass.urgentring.backend.Tier
 import com.dndbypass.urgentring.billing.MembershipLogic
-import com.dndbypass.urgentring.billing.PlanCatalog
 import com.dndbypass.urgentring.billing.TierRepository
 import com.dndbypass.urgentring.permissions.PermissionsHelper
+import com.dndbypass.urgentring.ui.common.BlockButton
+import com.dndbypass.urgentring.ui.common.CardTone
+import com.dndbypass.urgentring.ui.common.ChevronTrailing
+import com.dndbypass.urgentring.ui.common.EmptyState
+import com.dndbypass.urgentring.ui.common.HeroStatusCard
+import com.dndbypass.urgentring.ui.common.HeroSwitchBar
+import com.dndbypass.urgentring.ui.common.HeroTone
+import com.dndbypass.urgentring.ui.common.IconTile
+import com.dndbypass.urgentring.ui.common.ListDivider
 import com.dndbypass.urgentring.ui.common.OnResumeEffect
+import com.dndbypass.urgentring.ui.common.SectionLabel
+import com.dndbypass.urgentring.ui.common.SectionList
+import com.dndbypass.urgentring.ui.common.SwitchListItem
+import com.dndbypass.urgentring.ui.common.TileTone
+import com.dndbypass.urgentring.ui.common.UrCard
+import com.dndbypass.urgentring.ui.common.UrListItem
+import com.dndbypass.urgentring.ui.common.UrTopAppBar
 import com.dndbypass.urgentring.ui.plans.PlanBadge
-import com.dndbypass.urgentring.ui.plans.planNameRes
 
 /** What to do once the location disclosure has been accepted. */
 private enum class PendingLocationStep { ENABLE, FOREGROUND, BACKGROUND }
-
-/** Current state of everything the feature depends on, re-read after each permission/settings result. */
-private data class LocationShareChecks(
-    val location: Boolean,
-    val preciseLocation: Boolean,
-    val backgroundLocation: Boolean,
-    val phoneState: Boolean,
-    val notifications: Boolean,
-    val callScreeningRole: Boolean,
-    val contacts: Boolean,
-    val sendSms: Boolean
-)
-
-private class Requirement(val text: String, val actionLabel: String, val action: () -> Unit)
 
 @Composable
 fun LocationShareScreen(
@@ -221,7 +218,7 @@ fun LocationShareScreen(
                     enableWhenLocationGranted = true
                     requestForegroundLocation()
                 }
-                // Otherwise the "To turn this on" card below lists what's still missing.
+                // Otherwise the setup checklist below lists what's still missing.
                 else -> Unit
             }
             PendingLocationStep.FOREGROUND -> requestForegroundLocation()
@@ -364,18 +361,18 @@ fun LocationShareScreen(
     val reqComposer = stringResource(R.string.location_share_req_composer)
     val missing = buildList {
         if (!disclosureAccepted) {
-            add(Requirement(reqDisclosure, labelReview) { withDisclosure(PendingLocationStep.FOREGROUND) })
+            add(Requirement(RequirementIcons.disclosure, reqDisclosure, labelReview) { withDisclosure(PendingLocationStep.FOREGROUND) })
         }
         if (!checks.location) {
-            add(Requirement(reqLocation, labelAllow) { withDisclosure(PendingLocationStep.FOREGROUND) })
+            add(Requirement(RequirementIcons.location, reqLocation, labelAllow) { withDisclosure(PendingLocationStep.FOREGROUND) })
         }
         if (!checks.phoneState) {
-            add(Requirement(reqPhone, labelAllow) {
+            add(Requirement(RequirementIcons.phone, reqPhone, labelAllow) {
                 permissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
             })
         }
         if (!checks.notifications) {
-            add(Requirement(reqNotifications, labelAllow) {
+            add(Requirement(RequirementIcons.notifications, reqNotifications, labelAllow) {
                 requestNotifications(
                     context,
                     notificationsAsked,
@@ -388,31 +385,30 @@ fun LocationShareScreen(
         if (!checks.contacts) {
             // Without it Android doesn't let the app screen calls from saved contacts, so callers
             // picked from contacts would never get a prompt.
-            add(Requirement(reqContacts, labelAllow) {
+            add(Requirement(RequirementIcons.contacts, reqContacts, labelAllow) {
                 permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
             })
         }
         if (!checks.callScreeningRole) {
-            add(Requirement(reqRole, labelSet) {
+            add(Requirement(RequirementIcons.role, reqRole, labelSet) {
                 runCatching { PermissionsHelper.requestCallScreeningRoleIntent(context) }.getOrNull()
                     ?.let { launchSettings(it) }
             })
         }
         if (!smsEnabled && !whatsAppEnabled) {
-            add(Requirement(reqComposer, "") {})
+            add(Requirement(RequirementIcons.composer, reqComposer, "") {})
         }
     }
     val ready = missing.isEmpty()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.location_share_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.location_share_back))
-                    }
-                }
+            UrTopAppBar(
+                title = stringResource(R.string.location_share_title),
+                onBack = onBack,
+                scrollBehavior = scrollBehavior
             )
         }
     ) { padding ->
@@ -421,120 +417,68 @@ fun LocationShareScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .toggleable(
-                                value = enabled,
-                                role = Role.Switch,
-                                onValueChange = { on ->
-                                    if (on) withDisclosure(PendingLocationStep.ENABLE) else viewModel.setEnabled(false)
-                                }
-                            ),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.location_share_switch_title), style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                stringResource(
-                                    when {
-                                        enabled && ready -> R.string.location_share_state_on_ready
-                                        enabled -> R.string.location_share_state_on_not_ready
-                                        else -> R.string.location_share_state_off
-                                    }
-                                ),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                        Switch(checked = enabled, onCheckedChange = null)
+            // Status and the switch live together, so the screen can't say "ready" and "not ready" at once.
+            HeroStatusCard(
+                tone = when {
+                    !enabled -> HeroTone.Off
+                    ready && contacts.isNotEmpty() -> HeroTone.Ready
+                    else -> HeroTone.Attention
+                },
+                icon = Icons.Filled.LocationOn,
+                status = stringResource(
+                    when {
+                        enabled && ready -> R.string.location_share_state_on_ready
+                        enabled -> R.string.location_share_state_on_not_ready
+                        else -> R.string.location_share_state_off
                     }
-                    Text(
-                        stringResource(
-                            if (SmsLocationChannel.availableInBuild) R.string.location_share_intro else R.string.location_share_intro_no_sms
-                        ),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        stringResource(R.string.location_share_limits, AutoSendRateLimiter.PER_CALLER_WINDOW_MINUTES, ChannelSelector.MIN_RING_MILLIS / 1000),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        stringResource(R.string.location_share_caller_id_warning),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+                ),
+                title = stringResource(R.string.location_share_switch_title),
+                body = stringResource(
+                    if (SmsLocationChannel.availableInBuild) R.string.location_share_intro else R.string.location_share_intro_no_sms
+                )
+            ) {
+                HeroSwitchBar(
+                    label = stringResource(R.string.g2_loc_switch_label),
+                    checked = enabled,
+                    onCheckedChange = { on ->
+                        if (on) withDisclosure(PendingLocationStep.ENABLE) else viewModel.setEnabled(false)
+                    }
+                )
             }
+
+            // Was red error text: it's advice, so it's a quiet note now.
+            QuietNote(Icons.Filled.Info, stringResource(R.string.location_share_caller_id_warning))
+            QuietNote(
+                Icons.Filled.Speed,
+                stringResource(R.string.location_share_limits, AutoSendRateLimiter.PER_CALLER_WINDOW_MINUTES, ChannelSelector.MIN_RING_MILLIS / 1000)
+            )
 
             if (!ready || (enabled && contacts.isEmpty())) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            stringResource(
-                                if (enabled) R.string.location_share_not_ready_title else R.string.location_share_to_turn_on_title
-                            ),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        missing.forEach { requirement ->
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("• " + requirement.text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                if (requirement.actionLabel.isNotEmpty()) {
-                                    TextButton(onClick = requirement.action) { Text(requirement.actionLabel) }
-                                }
-                            }
-                        }
-                        if (contacts.isEmpty()) {
-                            Text(stringResource(R.string.location_share_req_add_caller), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
+                SetupChecklistCard(
+                    title = stringResource(
+                        if (enabled) R.string.location_share_not_ready_title else R.string.location_share_to_turn_on_title
+                    ),
+                    missing = missing,
+                    needsCaller = contacts.isEmpty()
+                )
             }
 
-            SectionTitle(stringResource(R.string.channel_family_push))
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.location_share_family_desc), style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        if (familyPairings.isEmpty()) {
-                            stringResource(R.string.location_share_family_none)
-                        } else {
-                            pluralStringResource(R.plurals.location_share_family_count, familyPairings.size, familyPairings.size)
-                        },
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    OutlinedButton(onClick = onOpenFamily, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.location_share_family_open))
-                    }
-                }
-            }
-
-            if (serverConfigured) {
-                SectionTitle(stringResource(R.string.location_share_server_section))
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlanBadge(tier)
-                        Text(stringResource(R.string.location_share_server_desc), style = MaterialTheme.typography.bodyMedium)
-                        OutlinedButton(onClick = onOpenPlans, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.location_share_server_open))
-                        }
-                    }
-                }
-            }
-
-            SectionTitle(stringResource(R.string.location_share_callers_section))
+            // People
+            SectionLabel(
+                stringResource(R.string.location_share_callers_section),
+                count = contacts.size.takeIf { it > 0 }
+            )
             if (contacts.isEmpty()) {
-                Text(stringResource(R.string.location_share_no_callers), style = MaterialTheme.typography.bodyMedium)
+                UrCard(tone = CardTone.Low, contentPadding = PaddingValues(0.dp)) {
+                    EmptyState(
+                        icon = Icons.Filled.PersonAdd,
+                        title = stringResource(R.string.g2_loc_people_empty_title),
+                        body = stringResource(R.string.location_share_no_callers)
+                    )
+                }
             }
             val senderNameOk = ServerSendLogic.isValidSenderName(senderNameField ?: senderName)
             contacts.forEach { contact ->
@@ -554,11 +498,11 @@ fun LocationShareScreen(
                     onRemove = { viewModel.remove(contact) }
                 )
             }
-            pickerMessage?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            }
 
-            OutlinedButton(
+            BlockButton(
+                text = stringResource(R.string.location_share_add_from_contacts),
+                icon = Icons.Filled.Contacts,
+                tonal = contacts.isNotEmpty(),
                 onClick = {
                     // Picking a phone number row lets the user choose which of the contact's numbers
                     // to use, and grants temporary read access to just that row (no contacts permission).
@@ -568,9 +512,11 @@ fun LocationShareScreen(
                     } catch (e: ActivityNotFoundException) {
                         pickerMessage = msgNoContactsApp
                     }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(R.string.location_share_add_from_contacts)) }
+                }
+            )
+            pickerMessage?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            }
 
             OutlinedTextField(
                 value = manualNumber,
@@ -580,18 +526,84 @@ fun LocationShareScreen(
                 },
                 label = { Text(stringResource(R.string.location_share_type_number)) },
                 isError = numberError,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 supportingText = if (numberError) ({ Text(stringResource(R.string.location_share_invalid_number)) }) else null,
                 modifier = Modifier.fillMaxWidth()
             )
-            Button(
+            BlockButton(
+                text = stringResource(R.string.location_share_add_number),
+                tonal = true,
+                enabled = manualNumber.isNotBlank(),
                 onClick = {
                     if (viewModel.addContact(null, manualNumber)) manualNumber = "" else numberError = true
-                },
-                enabled = manualNumber.isNotBlank(),
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(R.string.location_share_add_number)) }
+                }
+            )
 
-            SectionTitle(stringResource(R.string.location_share_sender_section))
+            // How tap-to-send opens (pick one or both).
+            SectionLabel(stringResource(R.string.location_share_composer_section))
+            SectionList {
+                SwitchListItem(
+                    headline = stringResource(R.string.location_share_composer_sms),
+                    checked = smsEnabled,
+                    onCheckedChange = viewModel::setSmsEnabled,
+                    leading = { IconTile(icon = Icons.Filled.Sms) }
+                )
+                ListDivider()
+                SwitchListItem(
+                    headline = stringResource(R.string.location_share_composer_whatsapp),
+                    checked = whatsAppEnabled,
+                    onCheckedChange = viewModel::setWhatsAppEnabled,
+                    leading = { IconTile(icon = Icons.AutoMirrored.Filled.Chat) }
+                )
+            }
+
+            // Family push
+            SectionLabel(stringResource(R.string.channel_family_push))
+            SectionList {
+                Text(
+                    stringResource(R.string.location_share_family_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp)
+                )
+                ListDivider()
+                UrListItem(
+                    headline = stringResource(R.string.location_share_family_open),
+                    supporting = if (familyPairings.isEmpty()) {
+                        stringResource(R.string.location_share_family_none)
+                    } else {
+                        pluralStringResource(R.plurals.location_share_family_count, familyPairings.size, familyPairings.size)
+                    },
+                    leading = { IconTile(icon = Icons.Filled.FamilyRestroom, tone = TileTone.Primary) },
+                    trailing = { ChevronTrailing() },
+                    onClick = onOpenFamily
+                )
+            }
+
+            if (serverConfigured) {
+                SectionLabel(stringResource(R.string.location_share_server_section))
+                SectionList {
+                    Text(
+                        stringResource(R.string.location_share_server_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                    ListDivider()
+                    UrListItem(
+                        headline = stringResource(R.string.location_share_server_open),
+                        leading = { IconTile(icon = Icons.Filled.CloudUpload, tone = TileTone.Primary) },
+                        trailing = {
+                            PlanBadge(tier)
+                            ChevronTrailing()
+                        },
+                        onClick = onOpenPlans
+                    )
+                }
+            }
+
+            SectionLabel(stringResource(R.string.location_share_sender_section))
             val shownName = senderNameField ?: senderName
             val serverChannelsInUse = contacts.any { c -> ChannelSetCodec.decode(c.channels).any { it in SERVER_CHANNEL_TYPES } }
             OutlinedTextField(
@@ -619,44 +631,11 @@ fun LocationShareScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            SectionTitle(stringResource(R.string.location_share_composer_section))
-            ToggleRow(stringResource(R.string.location_share_composer_sms), smsEnabled, viewModel::setSmsEnabled)
-            ToggleRow(stringResource(R.string.location_share_composer_whatsapp), whatsAppEnabled, viewModel::setWhatsAppEnabled)
-
-            SectionTitle(stringResource(R.string.location_share_permissions_section))
-            PermissionRow(
-                title = stringResource(R.string.location_share_perm_location_title),
-                description = stringResource(R.string.location_share_perm_location_desc),
-                status = stringResource(
-                    when {
-                        checks.preciseLocation -> R.string.location_share_perm_granted_precise
-                        checks.location -> R.string.location_share_perm_granted_approx
-                        else -> R.string.location_share_perm_not_granted
-                    }
-                ),
-                buttonLabel = when {
-                    checks.preciseLocation -> null
-                    checks.location -> stringResource(R.string.location_share_perm_use_precise)
-                    else -> stringResource(R.string.location_share_action_grant)
-                },
-                onClick = { withDisclosure(PendingLocationStep.FOREGROUND) }
-            )
-            PermissionRow(
-                title = stringResource(R.string.location_share_perm_background_title),
-                description = stringResource(R.string.location_share_perm_background_desc),
-                status = grantedText(checks.backgroundLocation),
-                buttonLabel = if (checks.backgroundLocation) null else stringResource(R.string.location_share_action_grant),
-                enabled = checks.location,
-                onClick = { withDisclosure(PendingLocationStep.BACKGROUND) }
-            )
-            PermissionRow(
-                title = stringResource(R.string.location_share_perm_notifications_title),
-                description = stringResource(R.string.location_share_perm_notifications_desc),
-                status = stringResource(
-                    if (checks.notifications) R.string.location_share_perm_allowed else R.string.location_share_perm_blocked
-                ),
-                buttonLabel = if (checks.notifications) null else labelAllow,
-                onClick = {
+            SectionLabel(stringResource(R.string.location_share_permissions_section))
+            LocationPermissionsList(
+                checks = checks,
+                onLocation = { withDisclosure(PendingLocationStep.FOREGROUND) },
+                onNotifications = {
                     requestNotifications(
                         context,
                         notificationsAsked,
@@ -664,45 +643,34 @@ fun LocationShareScreen(
                         requestPermission = { permissionLauncher.launch(it) },
                         openSettings = { launchSettings(it) }
                     )
-                }
+                },
+                onPhoneState = { permissionLauncher.launch(Manifest.permission.READ_PHONE_STATE) }
             )
-            PermissionRow(
-                title = stringResource(R.string.location_share_perm_phone_title),
-                description = stringResource(R.string.location_share_perm_phone_desc),
-                status = grantedText(checks.phoneState),
-                buttonLabel = if (checks.phoneState) null else stringResource(R.string.location_share_action_grant),
-                onClick = { permissionLauncher.launch(Manifest.permission.READ_PHONE_STATE) }
+            BackgroundLocationCard(
+                granted = checks.backgroundLocation,
+                enabled = checks.location,
+                onAllow = { withDisclosure(PendingLocationStep.BACKGROUND) }
             )
-            // SEND_SMS is only requested from a caller's "Automatic text message" consent dialog,
-            // so it is always tied to a specific person the user chose.
-            if (SmsLocationChannel.availableInBuild) {
-                PermissionRow(
-                    title = stringResource(R.string.location_share_perm_sms_title),
-                    description = stringResource(R.string.location_share_perm_sms_desc),
-                    status = grantedText(checks.sendSms),
-                    buttonLabel = null,
-                    onClick = {}
-                )
-            }
+
             if (consentAnyVersion) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        stringResource(R.string.location_share_withdraw_info),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                SectionLabel(stringResource(R.string.g2_loc_privacy_section))
+                SectionList {
+                    UrListItem(
+                        headline = stringResource(R.string.g2_loc_consent_title),
+                        supporting = stringResource(R.string.location_share_withdraw_info),
+                        leading = { IconTile(icon = Icons.Filled.PrivacyTip) }
                     )
-                    TextButton(onClick = { viewModel.withdrawDisclosure() }) {
-                        Text(stringResource(R.string.location_share_withdraw))
-                    }
+                    TextButton(
+                        onClick = { viewModel.withdrawDisclosure() },
+                        modifier = Modifier.padding(start = 64.dp, bottom = 8.dp)
+                    ) { Text(stringResource(R.string.location_share_withdraw)) }
                 }
             }
         }
     }
 }
 
-@Composable
-private fun grantedText(granted: Boolean): String =
-    stringResource(if (granted) R.string.location_share_perm_granted else R.string.location_share_perm_not_granted)
+private val SERVER_CHANNEL_TYPES = setOf(LocationChannelType.WHATSAPP_SERVER, LocationChannelType.TELEGRAM_SERVER)
 
 /** Android 13+: ask once in-app; after that (or on older versions) open the app's notification settings. */
 private fun requestNotifications(
@@ -745,188 +713,4 @@ internal fun resolvePickedPhone(context: Context, uri: Uri): Pair<String?, Strin
 } catch (e: Exception) {
     // SecurityException if the picker didn't grant access, or a provider failure.
     null to null
-}
-
-@Composable
-private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-}
-
-@Composable
-private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    // The whole row is one accessible switch, so TalkBack reads the label with its state.
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = checked, onCheckedChange = null)
-    }
-}
-
-@Composable
-private fun PermissionRow(
-    title: String,
-    description: String,
-    status: String,
-    buttonLabel: String?,
-    onClick: () -> Unit,
-    enabled: Boolean = true
-) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(description, style = MaterialTheme.typography.bodyMedium)
-                Text(status, style = MaterialTheme.typography.labelLarge)
-            }
-            if (buttonLabel != null) {
-                Button(onClick = onClick, enabled = enabled, modifier = Modifier.padding(start = 12.dp)) { Text(buttonLabel) }
-            }
-        }
-    }
-}
-
-@StringRes
-private fun channelTitle(type: LocationChannelType): Int = when (type) {
-    LocationChannelType.FAMILY_PUSH -> R.string.channel_family_push
-    LocationChannelType.AUTO_SMS -> R.string.channel_auto_sms
-    LocationChannelType.WHATSAPP_SERVER -> R.string.channel_whatsapp_auto
-    LocationChannelType.TELEGRAM_SERVER -> R.string.channel_telegram
-    LocationChannelType.TAP_TO_SEND -> R.string.channel_tap_to_send
-}
-
-@Composable
-private fun ContactCard(
-    contact: LocationShareContact,
-    checks: LocationShareChecks,
-    availability: (LocationChannelType) -> ChannelAvailability,
-    onToggle: (LocationChannelType, Boolean) -> Unit,
-    onRemove: () -> Unit
-) {
-    val label = contact.displayName ?: contact.normalizedNumber
-    val selected = ChannelSetCodec.decode(contact.channels)
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(label, style = MaterialTheme.typography.titleMedium)
-                    if (contact.displayName != null) {
-                        Text(contact.normalizedNumber, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Text(
-                        if (contact.lastSentMillis > 0) {
-                            stringResource(
-                                R.string.location_share_last_prompted,
-                                DateUtils.getRelativeTimeSpanString(
-                                    contact.lastSentMillis,
-                                    System.currentTimeMillis(),
-                                    DateUtils.MINUTE_IN_MILLIS
-                                ).toString()
-                            )
-                        } else {
-                            stringResource(R.string.location_share_not_prompted)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = onRemove) {
-                    Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.location_share_remove, label))
-                }
-            }
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp, horizontal = 0.dp))
-            Text(stringResource(R.string.location_share_send_by), style = MaterialTheme.typography.labelLarge)
-            LocationChannelType.entries.forEach { type ->
-                val isSelected = type in selected
-                val allowed = ChannelGates.current.isAllowed(type)
-                val state = availability(type)
-                // Channels not in this version aren't listed at all (unless somehow selected).
-                if (state == ChannelAvailability.ComingSoon && !isSelected) return@forEach
-                // Unavailable channels can still be unticked if they were selected earlier. A channel
-                // locked by the plan stays tappable: the tap opens Plans (see onChannelToggle).
-                val canTick = !allowed || when (state) {
-                    ChannelAvailability.ComingSoon -> false
-                    is ChannelAvailability.NeedsSetup ->
-                        type == LocationChannelType.AUTO_SMS && state.reason == SetupReason.SMS_PERMISSION
-                    ChannelAvailability.Available -> true
-                }
-                val hint: String? = when {
-                    !allowed -> stringResource(
-                        R.string.channel_needs_plan,
-                        stringResource(planNameRes(PlanCatalog.requiredTier(type)))
-                    )
-                    state == ChannelAvailability.ComingSoon -> stringResource(R.string.channel_coming_soon)
-                    state is ChannelAvailability.NeedsSetup -> stringResource(
-                        when (state.reason) {
-                            SetupReason.NOT_PAIRED -> R.string.channel_family_push_needs_pairing
-                            SetupReason.NO_TELEPHONY -> R.string.channel_auto_sms_no_telephony
-                            SetupReason.SMS_PERMISSION ->
-                                if (isSelected) R.string.channel_auto_sms_needs_permission else R.string.channel_auto_sms_desc
-                            SetupReason.TELEGRAM_NOT_LINKED -> R.string.channel_telegram_needs_link
-                            SetupReason.SENDER_NAME -> R.string.channel_needs_sender_name
-                            SetupReason.NUMBER_FORMAT -> R.string.channel_needs_e164
-                        }
-                    )
-                    type.automatic && isSelected && !checks.backgroundLocation ->
-                        stringResource(R.string.channel_auto_sms_needs_background)
-                    type == LocationChannelType.AUTO_SMS -> stringResource(R.string.channel_auto_sms_desc)
-                    type == LocationChannelType.FAMILY_PUSH -> stringResource(R.string.channel_family_push_desc)
-                    type == LocationChannelType.WHATSAPP_SERVER -> stringResource(R.string.channel_whatsapp_auto_desc)
-                    type == LocationChannelType.TELEGRAM_SERVER -> stringResource(R.string.channel_telegram_desc)
-                    type == LocationChannelType.TAP_TO_SEND -> stringResource(R.string.channel_tap_to_send_desc)
-                    else -> null
-                }
-                // Selected but won't be used as things stand: highlight why.
-                val warn = isSelected &&
-                    (!allowed || state is ChannelAvailability.NeedsSetup || (type.automatic && !checks.backgroundLocation))
-                ChannelRow(
-                    title = stringResource(channelTitle(type)),
-                    hint = hint,
-                    warn = warn,
-                    checked = isSelected,
-                    enabled = canTick || isSelected,
-                    onChange = { onToggle(type, it) }
-                )
-            }
-        }
-    }
-}
-
-private val SERVER_CHANNEL_TYPES = setOf(LocationChannelType.WHATSAPP_SERVER, LocationChannelType.TELEGRAM_SERVER)
-
-@Composable
-private fun ChannelRow(
-    title: String,
-    hint: String?,
-    warn: Boolean,
-    checked: Boolean,
-    enabled: Boolean,
-    onChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
-        Column(modifier = Modifier.weight(1f).padding(start = 8.dp, end = 8.dp)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (hint != null) {
-                Text(
-                    hint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
 }

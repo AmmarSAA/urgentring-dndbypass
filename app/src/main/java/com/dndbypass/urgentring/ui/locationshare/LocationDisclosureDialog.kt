@@ -1,10 +1,14 @@
 package com.dndbypass.urgentring.ui.locationshare
 
+import android.content.res.Configuration
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.AlertDialog
@@ -15,51 +19,95 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.ui.platform.LocalContext
 import com.dndbypass.urgentring.R
 import com.dndbypass.urgentring.backend.BackendConfig
 import com.dndbypass.urgentring.locationshare.channel.SmsLocationChannel
+import com.dndbypass.urgentring.ui.common.PRIVACY_POLICY_URL
+import com.dndbypass.urgentring.ui.plans.openUrl
+import com.dndbypass.urgentring.ui.theme.UrgentRingTheme
+
+/**
+ * M3 dialog look shared by the consent dialogs: secondary icon, centred title, surfaceContainerHigh,
+ * 28dp corners. Outside taps are ignored; only the confirm button proceeds. The wording passed in
+ * is policy text and must not be changed here.
+ */
+@Composable
+internal fun ConsentDialogFrame(
+    icon: ImageVector,
+    title: String,
+    confirmLabel: String,
+    dismissLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    body: @Composable () -> Unit
+) {
+    val c = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnClickOutside = false),
+        icon = { Icon(icon, contentDescription = null, tint = c.secondary) },
+        title = { Text(title, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) { body() }
+        },
+        confirmButton = { Button(onClick = onConfirm) { Text(confirmLabel) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(dismissLabel) } },
+        containerColor = c.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge
+    )
+}
+
+@Composable
+private fun DialogParagraph(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
 
 /**
  * Prominent disclosure required by Google Play before requesting any location permission or
  * turning on location sharing. It says plainly that location can be sent automatically (by
  * SMS, or encrypted via the ntfy relay to a paired phone) as well as by tap-to-send. It must be
  * accepted explicitly ("Continue"); back or "No thanks" leaves everything off and requests nothing.
+ * The wording is Play-reviewed and must match the live policy: restyle only.
  */
 @Composable
 fun LocationDisclosureDialog(onContinue: () -> Unit, onDecline: () -> Unit) {
-    val serverConfigured = BackendConfig.get(LocalContext.current).isConfigured
-    AlertDialog(
-        onDismissRequest = onDecline,
-        properties = DialogProperties(dismissOnClickOutside = false),
-        icon = { Icon(Icons.Filled.LocationOn, contentDescription = null) },
-        title = { Text(stringResource(R.string.location_disclosure_title)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOfNotNull(
-                    R.string.location_disclosure_collect,
-                    // Automatic texts exist only in builds that may hold SEND_SMS.
-                    R.string.location_disclosure_auto_sms.takeIf { SmsLocationChannel.availableInBuild },
-                    R.string.location_disclosure_family,
-                    // Server channels exist only once a backend is configured for this build.
-                    R.string.location_disclosure_server.takeIf { serverConfigured },
-                    R.string.location_disclosure_auto_limits,
-                    R.string.location_disclosure_tap,
-                    R.string.location_disclosure_privacy,
-                    R.string.location_disclosure_revoke
-                ).forEach { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
-            }
-        },
-        confirmButton = { Button(onClick = onContinue) { Text(stringResource(R.string.location_disclosure_continue)) } },
-        dismissButton = { TextButton(onClick = onDecline) { Text(stringResource(R.string.location_disclosure_decline)) } }
-    )
+    val context = LocalContext.current
+    val serverConfigured = BackendConfig.get(context).isConfigured
+    val noBrowser = stringResource(R.string.g2_privacy_no_browser, PRIVACY_POLICY_URL)
+    ConsentDialogFrame(
+        icon = Icons.Filled.LocationOn,
+        title = stringResource(R.string.location_disclosure_title),
+        confirmLabel = stringResource(R.string.location_disclosure_continue),
+        dismissLabel = stringResource(R.string.location_disclosure_decline),
+        onConfirm = onContinue,
+        onDismiss = onDecline
+    ) {
+        listOfNotNull(
+            R.string.location_disclosure_collect,
+            // Automatic texts exist only in builds that may hold SEND_SMS.
+            R.string.location_disclosure_auto_sms.takeIf { SmsLocationChannel.availableInBuild },
+            R.string.location_disclosure_family,
+            // Server channels exist only once a backend is configured for this build.
+            R.string.location_disclosure_server.takeIf { serverConfigured },
+            R.string.location_disclosure_auto_limits,
+            R.string.location_disclosure_tap,
+            R.string.location_disclosure_privacy,
+            R.string.location_disclosure_revoke
+        ).forEach { DialogParagraph(stringResource(it)) }
+        TextButton(onClick = {
+            if (!openUrl(context, PRIVACY_POLICY_URL)) Toast.makeText(context, noBrowser, Toast.LENGTH_LONG).show()
+        }) { Text(stringResource(R.string.g2_privacy_policy)) }
+    }
 }
 
 /**
@@ -76,31 +124,22 @@ fun AutoSmsConsentDialog(
     onContinue: () -> Unit,
     onCancel: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        properties = DialogProperties(dismissOnClickOutside = false),
-        icon = { Icon(Icons.Filled.Sms, contentDescription = null) },
-        title = { Text(stringResource(R.string.auto_sms_consent_title)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    stringResource(R.string.auto_sms_consent_body, callerName, callerNumber, windowMinutes),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                if (needsPermission) {
-                    Text(stringResource(R.string.auto_sms_consent_permission), style = MaterialTheme.typography.bodyMedium)
-                }
-                if (needsBackgroundLocation) {
-                    Text(stringResource(R.string.auto_sms_consent_background), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        },
-        confirmButton = { Button(onClick = onContinue) { Text(stringResource(R.string.auto_sms_consent_continue)) } },
-        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.auto_sms_consent_cancel)) } }
-    )
+    ConsentDialogFrame(
+        icon = Icons.Filled.Sms,
+        title = stringResource(R.string.auto_sms_consent_title),
+        confirmLabel = stringResource(R.string.auto_sms_consent_continue),
+        dismissLabel = stringResource(R.string.auto_sms_consent_cancel),
+        onConfirm = onContinue,
+        onDismiss = onCancel
+    ) {
+        DialogParagraph(stringResource(R.string.auto_sms_consent_body, callerName, callerNumber, windowMinutes))
+        if (needsPermission) {
+            DialogParagraph(stringResource(R.string.auto_sms_consent_permission))
+        }
+        if (needsBackgroundLocation) {
+            DialogParagraph(stringResource(R.string.auto_sms_consent_background))
+        }
+    }
 }
 
 /**
@@ -118,33 +157,43 @@ fun ServerChannelConsentDialog(
     onContinue: () -> Unit,
     onCancel: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        properties = DialogProperties(dismissOnClickOutside = false),
-        icon = { Icon(Icons.Filled.CloudUpload, contentDescription = null) },
-        title = { Text(stringResource(R.string.server_consent_title)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val body = if (telegram) {
-                    stringResource(R.string.server_consent_telegram_body, callerName)
-                } else {
-                    stringResource(R.string.server_consent_whatsapp_body, callerName, callerNumber)
-                }
-                Text(body, style = MaterialTheme.typography.bodyMedium)
-                if (!telegram) {
-                    Text(
-                        stringResource(if (pro) R.string.server_consent_whatsapp_pro else R.string.server_consent_whatsapp_basic),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                Text(stringResource(R.string.server_consent_message, senderName), style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.server_consent_limits, windowMinutes), style = MaterialTheme.typography.bodyMedium)
-            }
-        },
-        confirmButton = { Button(onClick = onContinue) { Text(stringResource(R.string.server_consent_continue)) } },
-        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.server_consent_cancel)) } }
-    )
+    ConsentDialogFrame(
+        icon = Icons.Filled.CloudUpload,
+        title = stringResource(R.string.server_consent_title),
+        confirmLabel = stringResource(R.string.server_consent_continue),
+        dismissLabel = stringResource(R.string.server_consent_cancel),
+        onConfirm = onContinue,
+        onDismiss = onCancel
+    ) {
+        val body = if (telegram) {
+            stringResource(R.string.server_consent_telegram_body, callerName)
+        } else {
+            stringResource(R.string.server_consent_whatsapp_body, callerName, callerNumber)
+        }
+        DialogParagraph(body)
+        if (!telegram) {
+            DialogParagraph(
+                stringResource(if (pro) R.string.server_consent_whatsapp_pro else R.string.server_consent_whatsapp_basic)
+            )
+        }
+        DialogParagraph(stringResource(R.string.server_consent_message, senderName))
+        DialogParagraph(stringResource(R.string.server_consent_limits, windowMinutes))
+    }
+}
+
+@Preview(name = "Auto SMS consent light")
+@Preview(name = "Auto SMS consent dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun AutoSmsConsentPreview() {
+    UrgentRingTheme {
+        AutoSmsConsentDialog(
+            callerName = "Ammi",
+            callerNumber = "+923001234567",
+            windowMinutes = 30,
+            needsPermission = true,
+            needsBackgroundLocation = true,
+            onContinue = {},
+            onCancel = {}
+        )
+    }
 }

@@ -10,17 +10,30 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import android.content.res.Configuration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -32,13 +45,23 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.dndbypass.urgentring.R
 import com.dndbypass.urgentring.data.DebugLogger
+import com.dndbypass.urgentring.ui.common.BrandMark
+import com.dndbypass.urgentring.ui.common.InitialsAvatar
+import com.dndbypass.urgentring.ui.common.TileTone
+import com.dndbypass.urgentring.ui.theme.PillShape
 import com.dndbypass.urgentring.ui.theme.UrgentRingTheme
 import kotlinx.coroutines.launch
 
@@ -136,10 +159,10 @@ class IncomingUrgentCallActivity : ComponentActivity() {
             runCatching { telecomManager.acceptRingingCall() }
                 .onFailure {
                     DebugLogger.log(this, "acceptRingingCall FAILED: ${it.message}")
-                    showFeedback("Couldn't answer from here — use your phone's call screen")
+                    showFeedback(getString(R.string.g3_alert_answer_failed))
                 }
         } else {
-            showFeedback("This call is no longer ringing")
+            showFeedback(getString(R.string.g3_alert_not_ringing))
         }
         finish()
     }
@@ -166,10 +189,10 @@ class IncomingUrgentCallActivity : ComponentActivity() {
             runCatching { telecomManager.endCall() }
                 .onFailure {
                     DebugLogger.log(this, "endCall FAILED: ${it.message}")
-                    showFeedback("Couldn't decline from here — use your phone's call screen")
+                    showFeedback(getString(R.string.g3_alert_decline_failed))
                 }
         } else {
-            showFeedback("This call is no longer ringing")
+            showFeedback(getString(R.string.g3_alert_not_ringing))
         }
         finish()
     }
@@ -192,58 +215,236 @@ private fun IncomingCallScreen(
     onAnswer: () -> Unit,
     onDecline: () -> Unit
 ) {
-    Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF1B1B1B)) {
+    val colors = MaterialTheme.colorScheme
+    val extended = UrgentRingTheme.extendedColors
+    // The one place strong red leads: an errorContainer wash fading into the surface.
+    val wash = Brush.verticalGradient(
+        0f to extended.alertWashTop,
+        0.34f to extended.alertWashMid,
+        0.68f to colors.surface,
+    )
+    val headline = callerName ?: callerNumber ?: stringResource(R.string.unknown_caller)
+    val subline = when {
+        callerName != null && callerNumber != null -> callerNumber
+        callerName == null && callerNumber == null -> stringResource(R.string.g3_alert_no_caller_id)
+        callerName == null -> stringResource(R.string.g3_alert_not_in_contacts)
+        else -> null
+    }
+    val reason = if (isWhatsApp) {
+        stringResource(R.string.whatsapp_call_subtitle)
+    } else {
+        stringResource(R.string.repeat_caller_subtitle)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.surface)
+            .background(wash)
+    ) {
         Column(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 64.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("Urgent Ring", color = Color.White, style = MaterialTheme.typography.titleMedium)
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                BrandMark(size = 24.dp)
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    if (isWhatsApp) stringResource(R.string.whatsapp_call_subtitle) else stringResource(R.string.repeat_caller_subtitle),
-                    color = Color.White.copy(alpha = 0.7f),
-                    style = MaterialTheme.typography.bodyMedium
+                    stringResource(R.string.g3_alert_brand),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurfaceVariant
                 )
+            }
+
+            // The caller block takes whatever height is left and scrolls if it must, so the
+            // Answer/Decline row below is never pushed off screen (landscape, large font scale).
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                val compact = maxHeight < 400.dp
                 Column(
-                    modifier = Modifier.padding(top = 48.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = maxHeight),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
+                    ReasonPill(reason)
+                    Spacer(Modifier.height(if (compact) 16.dp else 32.dp))
+                    CallerAvatar(callerName, compact = compact)
+                    Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
                     Text(
-                        callerName ?: callerNumber ?: stringResource(R.string.unknown_caller),
-                        color = Color.White,
-                        style = MaterialTheme.typography.headlineMedium
+                        headline,
+                        style = MaterialTheme.typography.displaySmall,
+                        color = colors.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = if (compact) 1 else 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (callerName != null && callerNumber != null) {
-                        Text(callerNumber, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyLarge)
+                    if (subline != null) {
+                        Text(
+                            subline,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
                     }
                 }
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                CallActionButton(Icons.Filled.CallEnd, "Decline", Color(0xFFD32F2F), onDecline)
-                CallActionButton(Icons.Filled.Call, "Answer", Color(0xFF2E7D32), onAnswer)
+                CallActionButton(
+                    icon = Icons.Filled.CallEnd,
+                    label = stringResource(R.string.g3_alert_decline),
+                    container = colors.error,
+                    content = colors.onError,
+                    labelColor = colors.error,
+                    onClick = onDecline
+                )
+                CallActionButton(
+                    icon = Icons.Filled.Call,
+                    label = stringResource(R.string.g3_alert_answer),
+                    container = extended.success,
+                    content = extended.onSuccess,
+                    labelColor = extended.success,
+                    onClick = onAnswer
+                )
             }
         }
     }
 }
 
+/** Why this call got through: the app's only strong red element. */
 @Composable
-private fun CallActionButton(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+private fun ReasonPill(text: String) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = PillShape,
+        color = colors.error,
+        contentColor = colors.onError,
+        modifier = Modifier.widthIn(max = 320.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text,
+                style = MaterialTheme.typography.labelLarge,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+        }
+    }
+}
+
+/** Initials (or a person glyph) inside two soft, static rings. */
+@Composable
+private fun CallerAvatar(callerName: String?, compact: Boolean = false) {
+    if (compact) {
+        // Short screens: drop the rings so the actions stay on screen.
+        InitialsAvatar(label = callerName, tone = TileTone.Primary, size = 96.dp)
+        return
+    }
+    val ring = MaterialTheme.colorScheme.error
+    Box(modifier = Modifier.size(168.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(168.dp)
+                .clip(CircleShape)
+                .background(ring.copy(alpha = 0.12f))
+        )
+        Box(
+            Modifier
+                .size(144.dp)
+                .clip(CircleShape)
+                .background(ring.copy(alpha = 0.18f))
+        )
+        InitialsAvatar(label = callerName, tone = TileTone.Primary, size = 116.dp)
+    }
+}
+
+@Composable
+private fun CallActionButton(
+    icon: ImageVector,
+    label: String,
+    container: Color,
+    content: Color,
+    labelColor: Color,
+    onClick: () -> Unit
+) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         FilledIconButton(
             onClick = onClick,
             modifier = Modifier.size(72.dp),
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = color)
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = container, contentColor = content)
         ) {
-            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(32.dp))
+            Icon(icon, contentDescription = label, modifier = Modifier.size(32.dp))
         }
-        Text(label, color = Color.White, modifier = Modifier.padding(top = 8.dp))
+        // The button already carries the label for TalkBack; don't read it twice.
+        Text(
+            label,
+            color = labelColor,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .clearAndSetSemantics {}
+        )
+    }
+}
+
+@Preview(name = "Urgent alert light")
+@Preview(name = "Urgent alert dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun IncomingCallScreenPreview() {
+    UrgentRingTheme {
+        IncomingCallScreen(
+            callerName = "Ammi",
+            callerNumber = "+92 300 1234567",
+            isWhatsApp = false,
+            onAnswer = {},
+            onDecline = {}
+        )
+    }
+}
+
+@Preview(name = "Urgent alert landscape", widthDp = 800, heightDp = 360)
+@Preview(name = "Urgent alert font 2x", fontScale = 2f, heightDp = 640)
+@Composable
+private fun IncomingCallScreenCompactPreview() {
+    UrgentRingTheme {
+        IncomingCallScreen(
+            callerName = null,
+            callerNumber = "+92 300 1234567",
+            isWhatsApp = true,
+            onAnswer = {},
+            onDecline = {}
+        )
+    }
+}
+
+@Preview(name = "Urgent alert no caller ID", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun IncomingCallScreenUnknownPreview() {
+    UrgentRingTheme {
+        IncomingCallScreen(callerName = null, callerNumber = null, isWhatsApp = false, onAnswer = {}, onDecline = {})
     }
 }

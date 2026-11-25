@@ -63,6 +63,10 @@ const schema = z.object({
   // Baileys (pool + user sessions)
   WA_POOL_ENABLED: bool(true),
   WA_USER_LINK_ENABLED: bool(true),
+  // Remote kill switches for the Baileys-backed features, reported to the app in GET /v1/me
+  // `features`. Turning one off hides it in the app and stops routing to it, without an app update.
+  FEATURE_WA_POOL: bool(true),
+  FEATURE_WA_OWN_LINK: bool(true),
   POOL_LIMIT_PER_MINUTE: int(4, 1),
   POOL_LIMIT_PER_HOUR: int(60, 1),
   POOL_LIMIT_PER_DAY: int(300, 1),
