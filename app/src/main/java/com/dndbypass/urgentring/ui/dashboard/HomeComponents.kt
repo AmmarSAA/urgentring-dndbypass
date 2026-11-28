@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Shield
@@ -67,12 +68,16 @@ internal fun homeHeroTone(
     whatsAppWorking: Boolean,
     contactsGranted: Boolean,
     notificationsEnabled: Boolean,
-    whatsAppNeedsAccess: Boolean
+    whatsAppNeedsAccess: Boolean,
+    whatsAppListenerStopped: Boolean = false,
+    overlayMissing: Boolean = false
 ): HeroTone = when {
     !featureEnabled -> HeroTone.Off
     !roleHeld && !whatsAppWorking -> HeroTone.Blocked
     // WhatsApp-only (no call-screening role) still works, but phone calls can't ring: attention.
     !roleHeld || !contactsGranted || !notificationsEnabled || whatsAppNeedsAccess -> HeroTone.Attention
+    // The listener was stopped by the phone, or the full-screen alert can't open over other apps.
+    whatsAppListenerStopped || overlayMissing -> HeroTone.Attention
     else -> HeroTone.Ready
 }
 
@@ -114,7 +119,9 @@ internal fun FinishSetupCard(
     contactsGranted: Boolean,
     notificationsEnabled: Boolean,
     whatsAppNeedsAccess: Boolean,
-    onFix: () -> Unit
+    onFix: () -> Unit,
+    whatsAppListenerStopped: Boolean = false,
+    overlayMissing: Boolean = false
 ) {
     data class Missing(val icon: ImageVector, val title: Int, val why: Int, val required: Boolean)
     val missing = buildList {
@@ -125,6 +132,12 @@ internal fun FinishSetupCard(
         }
         if (whatsAppNeedsAccess) {
             add(Missing(Icons.AutoMirrored.Filled.Chat, R.string.g1_home_setup_whatsapp, R.string.g1_home_setup_whatsapp_why, false))
+        }
+        if (whatsAppListenerStopped) {
+            add(Missing(Icons.AutoMirrored.Filled.Chat, R.string.g1_home_setup_listener, R.string.g1_home_setup_listener_why, false))
+        }
+        if (overlayMissing) {
+            add(Missing(Icons.Filled.Layers, R.string.g1_home_setup_overlay, R.string.g1_home_setup_overlay_why, true))
         }
     }
     UrCard(tone = CardTone.Low, contentPadding = PaddingValues(vertical = 16.dp)) {
@@ -218,7 +231,9 @@ internal fun WhatsAppCallsRow(
     enabled: Boolean,
     needsAccess: Boolean,
     onToggle: (Boolean) -> Unit,
-    onGrantAccess: () -> Unit
+    onGrantAccess: () -> Unit,
+    listenerStopped: Boolean = false,
+    onFix: () -> Unit = {}
 ) {
     // TalkBack: "On, Notification access off" rather than just "On" while access is missing.
     val accessOffState = stringResource(R.string.whatsapp_calls_state_access_off)
@@ -250,6 +265,27 @@ internal fun WhatsAppCallsRow(
                 }
                 TextButton(onClick = onGrantAccess) {
                     Text(stringResource(R.string.whatsapp_calls_grant_access))
+                }
+            }
+        } else if (listenerStopped) {
+            Column(Modifier.padding(start = 72.dp, end = 16.dp, bottom = 8.dp)) {
+                // Access is granted but the system isn't delivering calls: amber, recoverable.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.whatsapp_listener_stopped),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+                TextButton(onClick = onFix) {
+                    Text(stringResource(R.string.whatsapp_listener_fix))
                 }
             }
         }

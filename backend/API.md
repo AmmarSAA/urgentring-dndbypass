@@ -60,7 +60,9 @@ Response `201`:
 ### `DELETE /v1/devices/me`
 
 Deletes everything stored for this device: its WhatsApp link (logged out), Telegram links,
-entitlement record, send history, and the device itself. After this the token stops working.
+entitlement record, send history, every Family v2 row (verified number HMAC and masked number,
+public key, inbox topic, add-requests to or from it, its blocks, lookup and relay logs; see
+`DELETE /v1/family/me`), and the device itself. After this the token stops working.
 Pool jobs still queued for the device are cancelled, so nothing is sent after the `204`. If the
 device had a Play subscription, that subscription's abuse counters stay behind as anonymous rows
 (no device id, recipient or route) until they age out, so delete + reinstall + restore cannot
@@ -78,7 +80,7 @@ Response `204`.
   "tierExpiresAt": "2026-12-23T10:00:00.000Z",
   "productId": "urgentring_pro_monthly",
   "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
-  "features": { "waPool": true, "waOwnLink": true, "waCloud": true, "telegram": true },
+  "features": { "waPool": true, "waOwnLink": true, "waCloud": true, "telegram": true, "familyV2": true },
   "channels": {
     "whatsapp": {
       "available": true,
@@ -100,7 +102,8 @@ right now. For `free`, `available` is `false` and `routes` is `[]`.
 
 `features` is the same for every device and says which server features are switched on, whatever
 the tier: `waPool` (shared Urgent Ring numbers, Basic), `waOwnLink` (link your own WhatsApp, Pro),
-`waCloud` (official WhatsApp Business messages, Pro), `telegram` (the bot). The server owner can
+`waCloud` (official WhatsApp Business messages, Pro), `telegram` (the bot), `familyV2` (number
+verification, in-app encrypted delivery and add-requests, free; `FEATURE_FAMILY_V2`). The server owner can
 turn `waPool` and `waOwnLink` off at any time (`FEATURE_WA_POOL`, `FEATURE_WA_OWN_LINK`). When a
 feature is `false` the app should hide or disable it and say it's not available right now; the
 server also stops routing sends to it and `POST /v1/whatsapp/link` returns `403 feature_disabled`.
@@ -108,7 +111,7 @@ Clients built before this field existed see no `features` key and should treat e
 
 ### `GET /v1/features` (no auth)
 
-`{ "features": { "waPool": true, "waOwnLink": true, "waCloud": false, "telegram": true } }`, the
+`{ "features": { "waPool": true, "waOwnLink": true, "waCloud": false, "telegram": true, "familyV2": true } }`, the
 same object as in `GET /v1/me`. The paywall calls it before the install has registered, so it
 never advertises a switched-off feature. It takes no input and stores nothing.
 
@@ -306,6 +309,141 @@ Returns `204`. Users can also send `/unlink` in the chat.
 
 ---
 
+## Family v2: verified numbers, in-app delivery, add-requests (free)
+
+Design and rationale: [FAMILY_V2.md](FAMILY_V2.md) (envelope format in section 6, threat model in
+section 11). Every endpoint below needs the device token and is free for every tier; tiers and
+the automatic WhatsApp channel (`POST /v1/send`, Basic) are unchanged. When `features.familyV2`
+is `false`, every `/v1/family/*` endpoint except `GET` and `DELETE /v1/family/me` returns
+`403 feature_disabled` with `feature: "familyV2"`.
+
+"Verified" means this device confirmed a number with a code. Endpoints marked *verified* return
+`403 not_verified` otherwise.
+
+New error codes:
+
+| HTTP | code | Meaning |
+| --- | --- | --- |
+| 400 | `envelope_invalid` | Envelope malformed, over 2048 characters, or an unknown version or suite |
+| 403 | `not_verified` | Verify your number first |
+| 409 | `key_mismatch` | `which: "sender"`: the envelope isn't from this device's current key (refresh `GET /v1/family/me`). `which: "recipient"`: `to` isn't a current key (look the number up again). Retry once. |
+| 409 | `request_exists` | You already have an open request to that person |
+| 409 | `conflict` | Public key already registered to another device, or the request isn't pending |
+| 422 | `otp_invalid` | Wrong code; `attemptsLeft` is included |
+| 422 | `otp_expired` | Start again |
+| 422 | `delivery_blocked` | The number replied STOP to Urgent Ring; send START to the Urgent Ring number first |
+| 422 | `not_on_whatsapp` | No WhatsApp account for that number |
+| 429 | `otp_locked` | 5 wrong codes; start again after `Retry-After` |
+| 502 | `upstream_error` | The code or message could not be delivered right now; retry |
+| 503 | `delivery_unavailable` | No code sender is available, or the daily safety cap was reached |
+
+### `GET /v1/family/me`
+
+```json
+{ "verified": true, "moved": false, "numberMasked": "+44•••••••321", "keyId": "q3U9cX8bT0e1mK2vYp4h7w",
+  "inbox": { "server": "https://ntfy.sh", "topic": "fam_V1StGXR8_Z5jdHi6B-myTw" },
+  "verifiedAt": "2026-12-01T10:00:00.000Z", "inboxAlerts": true, "pendingIncomingRequests": 1 }
+```
+
+Not verified: `{ "verified": false, "moved": false }`. `moved: true` means this install's number
+was verified on another install in the last 30 days ("Your number is now used on another phone").
+Subscribe to `inbox` with the existing ntfy stream/poll client. Never publish to it.
+
+### `POST /v1/family/verify/start`
+
+`{ "phoneNumber": "+447700900321", "channel": "whatsapp", "locale": "en" }` → `202`
+`{ "verificationId": "vrf_...", "expiresInSec": 600, "resendAfterSec": 60, "deliveredVia": "whatsapp_cloud" }`.
+`deliveredVia` is `whatsapp_cloud`, `whatsapp_pool` or `dev_log` (development servers only).
+`channel: "sms"` is reserved and returns `400` for now. The answer is the same whether or not
+the number is already verified elsewhere. A new start (after `resendAfterSec`) replaces the
+earlier code. Limits: 3 per number per hour and 6 per day, 5 per device per day, 10 per IP per
+hour, 60 s between codes for the same number; `429` with `Retry-After`.
+
+### `POST /v1/family/verify/confirm`
+
+`{ "verificationId": "vrf_...", "code": "482913", "publicKey": "<base64url 32-byte X25519>", "inboxAlerts": true }`
+→ `200` with the `GET /v1/family/me` object. The server computes `keyId` from the key
+(`base64url(SHA-256("urgentring/family/keyid/v2" || pub)[0..16])`); the client never chooses it.
+Codes are 6 digits, valid 10 minutes, single use, 5 attempts. If the number was verified on
+another install, that install loses its key and inbox, its open requests are cancelled and it
+sees `moved: true`. Errors: `404 not_found` (unknown, used or replaced id), `422 otp_expired`,
+`422 otp_invalid`, `429 otp_locked`, `400 invalid_request` (bad or small-order key; the attempt
+is not counted), `409 conflict` (key used by another device: generate a new one).
+
+### `POST /v1/family/key` and `POST /v1/family/inbox/rotate` (verified)
+
+`{ "publicKey": "<b64url>" }` → `{ "keyId": "..." }`; no body → `{ "inbox": { "server", "topic" } }`.
+3 per day each.
+
+### `DELETE /v1/family/me`
+
+Deletes the identity (number HMAC, masked number, key, inbox), every add-request to or from it,
+the blocks this device made, its lookup, relay, OTP and idempotency rows, and its moved notice.
+`204`. The device stays registered. Kept: blocks and decline cooldowns other users made against
+your number (their data, keyed hashes) and timestamp-only throttle counters (24 h).
+
+### `POST /v1/family/lookup` (verified)
+
+`{ "numbers": ["+447700900123", "+15551234567"] }` (1–20 unique E.164) →
+
+```json
+{ "results": [
+  { "number": "+447700900123", "found": true, "keyId": "...", "publicKey": "<b64url>", "caps": ["inbox_v2"] },
+  { "number": "+15551234567", "found": false } ] }
+```
+
+Nothing else is returned. Your own number, unverified numbers and numbers whose owner blocked
+you all return `found: false`. Limits: 20 calls per hour, 30 distinct numbers per day, 60 calls
+per IP per hour. Looking up a number whose install messaged you in the last 24 h is free.
+
+Sender check for a received message: `{ "numbers": ["<the number the message claims>"],
+"senderKeyId": "<the envelope's sender key id>" }` (exactly one number). When the install with
+that key messaged you in the last 24 h, the answer is free (not counted against the limits
+above; 120 per hour) and says only whether that number belongs to the sender: `found: true`
+with the sender's key if it does, `found: false` otherwise (also when the sender blocked you).
+Without such a message it is an ordinary, counted lookup. This stops a stranger from using up
+your lookups by sending messages that claim other people's numbers.
+
+### `POST /v1/family/relay` (verified)
+
+`{ "to": "<recipient keyId>", "envelope": "<b64url>", "idempotencyKey": "<8-64 [A-Za-z0-9_-]>" }`
+→ `202 { "id": "rly_..." }`. The server checks only the envelope header (version `0x02`, suite
+`0x01`, sender key id = yours, recipient key id = `to` and current) and never decrypts. It posts
+`{"v":2,"type":"env","id","ts","spk":"<your public key, from the server>","env":"<envelope>"}`
+to the recipient's inbox and keeps no copy. A block by the recipient is silent (`202`, nothing
+sent). An ntfy failure is `502`; retry with the same `idempotencyKey` (replayed for 24 h, never
+posted twice). Limits: 30 per hour, 6 per hour to one person, 60 per hour into one inbox.
+
+### Add-requests (verified)
+
+- `POST /v1/family/requests` — same body as relay, envelope of kind `addreq` → `202
+  { "requestId": "req_...", "expiresAt": "..." }`. The recipient's inbox gets the `env` message
+  (plus `"rq": "<requestId>"`) and a `{"v":2,"type":"sys","event":"requests_changed"}` hint.
+  `409 request_exists` if you already have an open request to them. 10 per day, at most 5
+  people who haven't answered yet. Expires after 7 days.
+- `GET /v1/family/requests?dir=in|out` (omit `dir` for both) → `{ "requests": [ { "requestId",
+  "dir", "state", "peerKeyId", "createdAt", "expiresAt", "envelope"?, "senderPublicKey"? } ] }`.
+  `envelope` and `senderPublicKey` are included only for incoming pending requests.
+  `state`: `pending`, `accepted`, `declined`, `expired`, `cancelled`. For outgoing requests a
+  decline is never shown: it stays `pending` until it expires. Accepts are shown.
+- `POST /v1/family/requests/:id/respond` (recipient) — `{ "decision": "accept" | "decline" |
+  "block", "envelope": "<addresp, required for accept, addressed to the requester's current key>" }`
+  → `{ "requestId", "state": "accepted" | "declined" }`. Accept relays the envelope to the
+  requester. Decline sends nothing and blocks new requests from them for 30 days. Block also
+  blocks their number. `409 conflict` if not pending, `404` if not yours.
+- `DELETE /v1/family/requests/:id` (requester) — cancels an open request, `204`.
+
+### Blocks
+
+`POST /v1/family/blocks` and `DELETE /v1/family/blocks` with `{ "number": "+E164" }` → `204`.
+`GET /v1/family/blocks` → `{ "count": 3 }` (the server stores only number HMACs, so it can't list
+them; the app keeps its own list). A block silently stops relays, requests and lookups from that
+number, also after it re-verifies on a new phone. Blocking declines pending requests from it.
+
+`sys` messages on the inbox are hints only. On ntfy.sh anyone who knows a topic can post to it,
+so the app reacts by calling `GET /v1/family/me` or `GET /v1/family/requests`, never by trusting
+the message.
+
 ## Opt-out (recipients)
 
 Anyone who receives a message can reply **STOP** to the shared number or the official business
@@ -322,3 +460,6 @@ The client doesn't need to do anything. Sends to a blocked number come back as `
 4. On a missed urgent call: get a location fix, then `POST /v1/send` with a fresh `idempotencyKey`
    from a WorkManager job (expedited, with network constraint). Retry with the same key, using
    exponential backoff, on network errors or 5xx.
+5. Family v2: verify the number once (`verify/start`, `verify/confirm`), subscribe to the inbox.
+   On a missed call from a Location sharing contact, `lookup` (cache 24 h), seal the location to
+   their key and `relay`; if they aren't an app user, fall back to `POST /v1/send` as before.

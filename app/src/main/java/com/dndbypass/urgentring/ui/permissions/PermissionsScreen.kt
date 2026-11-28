@@ -21,7 +21,9 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -54,11 +56,14 @@ import androidx.core.app.NotificationManagerCompat
 import com.dndbypass.urgentring.R
 import com.dndbypass.urgentring.data.AppCoroutineScope
 import com.dndbypass.urgentring.data.SettingsRepository
+import com.dndbypass.urgentring.permissions.OemCompat
 import com.dndbypass.urgentring.permissions.PermissionsHelper
 import com.dndbypass.urgentring.screening.WhatsAppCallListener
 import com.dndbypass.urgentring.ui.common.CalloutCard
 import com.dndbypass.urgentring.ui.common.CardTone
 import com.dndbypass.urgentring.ui.common.ChecklistProgress
+import com.dndbypass.urgentring.ui.common.IconTile
+import com.dndbypass.urgentring.ui.common.SwitchListItem
 import com.dndbypass.urgentring.ui.common.Importance
 import com.dndbypass.urgentring.ui.common.ListDivider
 import com.dndbypass.urgentring.ui.common.OnResumeEffect
@@ -85,9 +90,20 @@ private data class SetupItem(
     val state: PermissionState,
     val importance: Importance,
     val actionLabel: String,
-    val onAction: () -> Unit
+    val onAction: () -> Unit,
+    /** Only for [PermissionState.Unverified] rows: the user's own "It's on". */
+    val confirmLabel: String? = null,
+    val onConfirm: (() -> Unit)? = null
 ) {
+    // Unverified is not done: the row's "It's on" turns it into Granted once the user confirms.
     val done: Boolean get() = state == PermissionState.Granted || state == PermissionState.NotNeeded
+}
+
+/** A Xiaomi switch Android may not let us read: read state, else the user's own confirmation. */
+private fun oemRowState(state: OemCompat.OpState, confirmed: Boolean): PermissionState = when (state) {
+    OemCompat.OpState.ALLOWED -> PermissionState.Granted
+    OemCompat.OpState.DENIED -> PermissionState.Missing
+    OemCompat.OpState.UNKNOWN -> if (confirmed) PermissionState.Granted else PermissionState.Unverified
 }
 
 @Composable
@@ -125,6 +141,17 @@ fun PermissionsScreen(onBack: () -> Unit) {
 
     val settingsRepository = remember(context) { SettingsRepository(context.applicationContext) }
     val whatsAppCallsEnabled by settingsRepository.whatsAppCallsEnabled.collectAsState(initial = false)
+    val fullScreenAlertEnabled by settingsRepository.fullScreenAlertEnabled.collectAsState(initial = true)
+    val miuiAutostartConfirmed by settingsRepository.miuiAutostartConfirmed.collectAsState(initial = false)
+    val miuiPopupConfirmed by settingsRepository.miuiPopupConfirmed.collectAsState(initial = false)
+    val isXiaomi = remember { OemCompat.isXiaomiFamily() }
+    // Back from Autostart: the listener may only now be allowed to bind.
+    val autostartLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refreshTick++
+        AppCoroutineScope.io.launch {
+            WhatsAppCallListener.rebindIfNeeded(context.applicationContext, settingsRepository.whatsAppCallsEnabled.first())
+        }
+    }
     val requestWhatsAppAccess = rememberWhatsAppAccessRequest(
         onEnable = {
             AppCoroutineScope.io.launch {
@@ -188,6 +215,13 @@ fun PermissionsScreen(onBack: () -> Unit) {
     val callEndTitle = stringResource(R.string.g1_perm_callend_title)
     val callEndDesc = stringResource(R.string.g1_perm_callend_desc)
     val notificationAccessTitle = stringResource(R.string.perm_notification_access_title)
+    val overlayTitle = stringResource(R.string.perm_overlay_title)
+    val overlayDesc = stringResource(R.string.perm_overlay_desc)
+    val autostartTitle = stringResource(R.string.perm_miui_autostart_title)
+    val autostartDesc = stringResource(R.string.perm_miui_autostart_desc)
+    val popupTitle = stringResource(R.string.perm_miui_popup_title)
+    val popupDesc = stringResource(R.string.perm_miui_popup_desc)
+    val confirmLabel = stringResource(R.string.perm_unverified_confirm)
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
@@ -205,6 +239,18 @@ fun PermissionsScreen(onBack: () -> Unit) {
                 .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            SectionLabel(stringResource(R.string.alert_style_section))
+            SectionList {
+                SwitchListItem(
+                    headline = stringResource(R.string.alert_fullscreen_title),
+                    supporting = stringResource(R.string.alert_fullscreen_desc),
+                    checked = fullScreenAlertEnabled,
+                    onCheckedChange = { enabled ->
+                        AppCoroutineScope.io.launch { settingsRepository.setFullScreenAlertEnabled(enabled) }
+                    },
+                    leading = { IconTile(Icons.Filled.Fullscreen) }
+                )
+            }
             key(refreshTick) {
                 // Same checks, intents and launchers as before; only the presentation changed.
                 val items = buildList {
@@ -294,7 +340,14 @@ fun PermissionsScreen(onBack: () -> Unit) {
                                 PermissionsHelper.canUseFullScreenIntent(context) -> PermissionState.Granted
                                 else -> PermissionState.Missing
                             },
-                            importance = Importance.Recommended,
+                            // Play pre-grants this only to calling / alarm apps. With "Display over other
+                            // apps" the call screen is started directly anyway (also over the lock
+                            // screen), so then it is only a recommended backup.
+                            importance = if (fullScreenAlertEnabled && !PermissionsHelper.canDrawOverlays(context)) {
+                                Importance.Required
+                            } else {
+                                Importance.Recommended
+                            },
                             actionLabel = openSettingsLabel,
                             onAction = {
                                 settingsLauncher.launchFirstAvailable(
@@ -304,6 +357,62 @@ fun PermissionsScreen(onBack: () -> Unit) {
                             }
                         )
                     )
+                    // Only while "Full-screen urgent alert" is on: what lets the call screen open
+                    // over other apps (Android's background-start rule, MIUI's own pop-up switch).
+                    if (fullScreenAlertEnabled) {
+                        add(
+                            SetupItem(
+                                icon = Icons.Filled.Layers,
+                                title = overlayTitle,
+                                reason = overlayDesc,
+                                state = if (PermissionsHelper.canDrawOverlays(context)) PermissionState.Granted else PermissionState.Missing,
+                                importance = Importance.Required,
+                                actionLabel = openSettingsLabel,
+                                onAction = {
+                                    settingsLauncher.launchFirstAvailable(*PermissionsHelper.overlaySettingsIntents(context).toTypedArray())
+                                }
+                            )
+                        )
+                        if (isXiaomi) {
+                            add(
+                                SetupItem(
+                                    icon = Icons.Filled.Smartphone,
+                                    title = popupTitle,
+                                    reason = popupDesc,
+                                    state = oemRowState(OemCompat.backgroundPopupState(context), miuiPopupConfirmed),
+                                    importance = Importance.Required,
+                                    actionLabel = openSettingsLabel,
+                                    onAction = {
+                                        settingsLauncher.launchFirstAvailable(*OemCompat.backgroundPopupIntents(context).toTypedArray())
+                                    },
+                                    confirmLabel = confirmLabel,
+                                    onConfirm = {
+                                        AppCoroutineScope.io.launch { settingsRepository.setMiuiPopupConfirmed(true) }
+                                    }
+                                )
+                            )
+                        }
+                    }
+                    if (isXiaomi) {
+                        add(
+                            SetupItem(
+                                icon = Icons.Filled.RestartAlt,
+                                title = autostartTitle,
+                                reason = autostartDesc,
+                                state = oemRowState(OemCompat.autostartState(context), miuiAutostartConfirmed),
+                                // Without it MIUI refuses to bind the WhatsApp call listener at all.
+                                importance = if (whatsAppCallsEnabled) Importance.Required else Importance.Recommended,
+                                actionLabel = openSettingsLabel,
+                                onAction = {
+                                    autostartLauncher.launchFirstAvailable(*OemCompat.autostartIntents(context).toTypedArray())
+                                },
+                                confirmLabel = confirmLabel,
+                                onConfirm = {
+                                    AppCoroutineScope.io.launch { settingsRepository.setMiuiAutostartConfirmed(true) }
+                                }
+                            )
+                        )
+                    }
                     add(
                         SetupItem(
                             icon = Icons.Filled.Call,
@@ -347,6 +456,8 @@ fun PermissionsScreen(onBack: () -> Unit) {
 
                 SetupContent(
                     items = items,
+                    // On Xiaomi the Autostart and pop-up rows above replace the generic note.
+                    showOemCallout = !isXiaomi,
                     onOpenOemSettings = {
                         settingsLauncher.launchFirstAvailable(
                             { PermissionsHelper.miuiPermissionEditorIntent(context) },
@@ -360,7 +471,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun SetupContent(items: List<SetupItem>, onOpenOemSettings: () -> Unit) {
+private fun SetupContent(items: List<SetupItem>, showOemCallout: Boolean, onOpenOemSettings: () -> Unit) {
     val missing = items.filterNot { it.done }
     val ready = items.filter { it.done }
     val requiredMissing = missing.any { it.importance == Importance.Required }
@@ -411,6 +522,7 @@ private fun SetupContent(items: List<SetupItem>, onOpenOemSettings: () -> Unit) 
         }
     }
 
+    if (!showOemCallout) return
     SectionLabel(stringResource(R.string.g1_perm_section_phone))
     // Android has no API to check these OEM switches, so this stays a note, not a checklist row.
     CalloutCard(
@@ -437,7 +549,9 @@ private fun SetupList(items: List<SetupItem>) {
                 state = item.state,
                 importance = item.importance,
                 actionLabel = if (item.done) null else item.actionLabel,
-                onAction = if (item.done) null else item.onAction
+                onAction = if (item.done) null else item.onAction,
+                secondaryActionLabel = item.confirmLabel.takeIf { item.state == PermissionState.Unverified },
+                onSecondaryAction = item.onConfirm.takeIf { item.state == PermissionState.Unverified }
             )
         }
     }

@@ -17,20 +17,20 @@ describe('remote feature switches', () => {
   it('reports every feature on by default, for any tier', async () => {
     t = await makeTestApp({ env: CLOUD });
     const d = await register(t);
-    expect((await me(d)).features).toEqual({ waPool: true, waOwnLink: true, waCloud: true, telegram: true });
+    expect((await me(d)).features).toEqual({ waPool: true, waOwnLink: true, waCloud: true, telegram: true, familyV2: true });
   });
 
   it('GET /v1/features answers without a device token', async () => {
     t = await makeTestApp({ env: { FEATURE_WA_POOL: 'false' } });
     const r = await t.app.inject({ method: 'GET', url: '/v1/features' });
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toEqual({ features: { waPool: false, waOwnLink: true, waCloud: false, telegram: true } });
+    expect(r.json()).toEqual({ features: { waPool: false, waOwnLink: true, waCloud: false, telegram: true, familyV2: true } });
   });
 
   it('reports off when the server does not run the feature at all', async () => {
     t = await makeTestApp({ env: { WA_POOL_ENABLED: 'false', WA_USER_LINK_ENABLED: 'false', TELEGRAM_MODE: 'off' } });
     const d = await register(t);
-    expect((await me(d)).features).toEqual({ waPool: false, waOwnLink: false, waCloud: false, telegram: false });
+    expect((await me(d)).features).toEqual({ waPool: false, waOwnLink: false, waCloud: false, telegram: false, familyV2: true });
   });
 
   it('FEATURE_WA_POOL=false hides the pool and never routes to it; Telegram is unaffected', async () => {
@@ -85,7 +85,7 @@ describe('remote feature switches', () => {
     expect((await t.app.inject({ method: 'DELETE', url: '/v1/whatsapp/link', headers: d.auth })).statusCode).toBe(204);
 
     const m = await me(d);
-    expect(m.features).toEqual({ waPool: true, waOwnLink: false, waCloud: true, telegram: true });
+    expect(m.features).toEqual({ waPool: true, waOwnLink: false, waCloud: true, telegram: true, familyV2: true });
     expect(m.channels.whatsapp.routes).toEqual(['cloud_api', 'pool']);
   });
 

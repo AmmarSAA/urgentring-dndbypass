@@ -19,6 +19,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,7 +35,8 @@ import com.dndbypass.urgentring.R
 import com.dndbypass.urgentring.ui.theme.PillShape
 import com.dndbypass.urgentring.ui.theme.UrgentRingTheme
 
-enum class PermissionState { Granted, Missing, Blocked, NotNeeded }
+/** [Unverified]: Android can't read it (OEM switches); the user confirms it themselves. */
+enum class PermissionState { Granted, Missing, Blocked, NotNeeded, Unverified }
 
 /**
  * One permission / setup item: icon tile, title, reason, state words and an optional action.
@@ -52,6 +54,8 @@ fun PermissionRow(
     onAction: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     highlighted: Boolean = false,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
     val done = state == PermissionState.Granted || state == PermissionState.NotNeeded
@@ -61,6 +65,7 @@ fun PermissionRow(
         PermissionState.Missing -> stringResource(R.string.common_perm_not_allowed)
         PermissionState.Blocked -> stringResource(R.string.common_perm_blocked)
         PermissionState.NotNeeded -> stringResource(R.string.common_perm_not_needed)
+        PermissionState.Unverified -> stringResource(R.string.common_perm_unverified)
     }
     val tileTone = when {
         done -> TileTone.Success
@@ -109,7 +114,15 @@ fun PermissionRow(
                 )
                 if (actionLabel != null && onAction != null) {
                     Spacer(Modifier.height(4.dp))
-                    FilledTonalButton(onClick = onAction) { Text(actionLabel) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(onClick = onAction) { Text(actionLabel) }
+                        if (secondaryActionLabel != null && onSecondaryAction != null) {
+                            TextButton(onClick = onSecondaryAction) { Text(secondaryActionLabel) }
+                        }
+                    }
                 }
             }
         }

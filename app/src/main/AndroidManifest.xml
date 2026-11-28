@@ -12,6 +12,13 @@
     <!-- Lets the incoming-call screen launch over the lock screen. Android 14+ also
          requires the user to grant this via Settings; see PermissionsHelper. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- "Display over other apps", requested from the Setup check while "Full-screen urgent
+         alert" is on. Android 10+ only lets an app start an activity from the background (the
+         urgent call screen while another app is in front) when the user granted this; Android
+         15+ also needs a visible overlay window at that moment. Urgent Ring draws over other
+         apps only while an urgent call is ringing (a small banner, or the call screen itself when
+         the phone maker's software blocked it). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Lets the incoming-call screen's Answer/Decline buttons act on the real call. -->
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <!-- Lets us detect when the call ends so the alert can stop immediately instead of
@@ -188,8 +195,14 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Receives end-to-end encrypted missed-call location alerts from a family member's paired phone over a long-lived connection to a self-hostable ntfy push relay (no Firebase). Runs only while the user has at least one pairing with alerts switched on." />
+                android:value="Receives end-to-end encrypted missed-call location alerts from a family member's Urgent Ring (paired by QR code, or with a verified number) over a long-lived connection to a self-hostable ntfy push relay (no Firebase). Runs only while the user has a pairing or a verified number with alerts switched on." />
         </service>
+
+        <!-- Decline / Block on a family add-request notification, and Block on a location from
+             a verified stranger. Not exported: only the app's own PendingIntents reach it. -->
+        <receiver
+            android:name=".locationshare.family.FamilyRequestActionReceiver"
+            android:exported="false" />
 
         <!-- Restarts the family-push listener after a reboot or app update (only if paired). -->
         <receiver

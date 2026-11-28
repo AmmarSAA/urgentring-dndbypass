@@ -23,7 +23,16 @@ enum class MissKind {
     MISSED,
 
     /** A waiting call during another call ended; it may actually have been answered. */
-    UNCERTAIN_WAITING_CALL
+    UNCERTAIN_WAITING_CALL,
+
+    /**
+     * WhatsApp: the ringing notification went away but WhatsApp posted no missed-call notice for
+     * that caller, so it may have been answered on a linked device. Never sends automatically.
+     */
+    UNCERTAIN_NO_MISS_NOTICE;
+
+    /** Any kind except [MISSED]: Android can't say for sure the call wasn't answered. */
+    val uncertain: Boolean get() = this != MISSED
 }
 
 /**

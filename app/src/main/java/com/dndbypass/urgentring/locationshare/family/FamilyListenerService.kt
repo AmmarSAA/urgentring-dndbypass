@@ -19,7 +19,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import com.dndbypass.urgentring.locationshare.family.v2.FamilyIdentity
+import com.dndbypass.urgentring.locationshare.family.v2.IdentityState
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -61,10 +64,17 @@ class FamilyListenerService : Service() {
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun watch() {
         val repository = FamilyPairingRepository.get(this)
+        val identity = FamilyIdentity.get(this)
         // Pairing rows change on every message (resume point); only reconnect when the set of
         // servers / topics actually changes.
-        repository.pairings.filterNotNull()
-            .map { ListenState(FamilyListener.subscriptions(it), it.count { p -> p.receiveEnabled }) }
+        combine(repository.pairings.filterNotNull(), identity.state, identity.inboxAlerts) { pairings, state, alerts ->
+            val inbox = (state as? IdentityState.Verified)?.inbox?.let { it.server to it.topic }
+            val inboxOn = inbox != null && alerts
+            ListenState(
+                FamilyListener.subscriptions(pairings, inbox),
+                pairings.count { p -> p.receiveEnabled } + if (inboxOn) 1 else 0
+            )
+        }
             .distinctUntilChanged()
             .collectLatest { state ->
                 val subscriptions = state.subscriptions
@@ -83,9 +93,12 @@ class FamilyListenerService : Service() {
 
     private suspend fun connectLoop(server: String, topics: List<String>) {
         val dao = AppDatabase.get(this).familyPairingDao()
+        val identity = FamilyIdentity.get(this)
         var backoffMs = MIN_BACKOFF_MS
         while (true) {
-            val since = topics.mapNotNull { dao.findByTopic(it)?.lastReceivedSeconds }.minOrNull()
+            val since = topics.mapNotNull {
+                if (it == identity.inboxTopic) identity.lastInboxSeconds.takeIf { s -> s > 0 } else dao.findByTopic(it)?.lastReceivedSeconds
+            }.minOrNull()
                 ?: (System.currentTimeMillis() / 1000)
             try {
                 NtfyClient.stream(

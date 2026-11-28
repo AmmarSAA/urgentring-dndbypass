@@ -10,6 +10,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.dndbypass.urgentring.data.DebugLogger
 import com.dndbypass.urgentring.data.FamilyPairing
+import com.dndbypass.urgentring.locationshare.family.v2.FamilyIdentity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.TimeUnit
@@ -39,24 +40,43 @@ object FamilyListener {
         _serviceRunning.value = running
     }
 
-    /** Every pairing's topic, grouped by relay server (one connection per server). */
-    fun subscriptions(pairings: List<FamilyPairing>): Map<String, List<String>> =
-        pairings.groupBy({ it.server }, { it.topic })
-            .mapValues { (_, topics) -> topics.sorted() }
+    /**
+     * Every pairing's topic plus the Family v2 inbox ([inbox] = server to topic, when verified),
+     * grouped by relay server (one connection per server).
+     */
+    fun subscriptions(pairings: List<FamilyPairing>, inbox: Pair<String, String>? = null): Map<String, List<String>> {
+        val all = pairings.map { it.server to it.topic } + listOfNotNull(inbox)
+        return all.groupBy({ it.first }, { it.second })
+            .mapValues { (_, topics) -> topics.distinct().sorted() }
             .toSortedMap()
-
-    /** The always-on connection is only worth its ongoing notification if some alerts are on. */
-    fun wantsService(pairings: List<FamilyPairing>): Boolean = pairings.any { it.receiveEnabled }
+    }
 
     /**
-     * Starts or stops the listener to match the stored pairings. [startService] should be false
-     * when called from the background where Android doesn't allow starting a foreground service
-     * (the poll worker still covers it).
+     * The always-on connection is only worth its ongoing notification if some alerts are on:
+     * a pairing's, or the verified number's ([inboxAlertsOn] = verified and "Receive family alerts" on).
+     */
+    fun wantsService(pairings: List<FamilyPairing>, inboxAlertsOn: Boolean = false): Boolean =
+        inboxAlertsOn || pairings.any { it.receiveEnabled }
+
+    /** The verified inbox as (server, topic), or null. */
+    fun inboxOf(context: Context): Pair<String, String>? =
+        FamilyIdentity.get(context).verified?.inbox?.let { it.server to it.topic }
+
+    fun inboxAlertsOn(context: Context): Boolean {
+        val identity = FamilyIdentity.get(context)
+        return identity.isVerified && identity.inboxAlertsEnabled
+    }
+
+    /**
+     * Starts or stops the listener to match the stored pairings and the verified inbox.
+     * [startService] should be false when called from the background where Android doesn't
+     * allow starting a foreground service (the poll worker still covers it).
      */
     suspend fun sync(context: Context, startService: Boolean = true) {
         val app = context.applicationContext
         val pairings = FamilyPairingRepository.get(app).current()
-        val wanted = pairings.isNotEmpty()
+        val verified = FamilyIdentity.get(app).isVerified
+        val wanted = pairings.isNotEmpty() || verified
         val workManager = runCatching { WorkManager.getInstance(app) }.getOrNull()
         if (wanted) {
             workManager?.enqueueUniquePeriodicWork(
@@ -66,7 +86,7 @@ object FamilyListener {
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                     .build()
             )
-            if (wantsService(pairings)) {
+            if (wantsService(pairings, inboxAlertsOn(app))) {
                 if (startService) startService(app)
             } else {
                 runCatching { app.stopService(Intent(app, FamilyListenerService::class.java)) }

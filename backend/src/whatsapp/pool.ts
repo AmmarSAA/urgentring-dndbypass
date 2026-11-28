@@ -10,7 +10,8 @@ export type PoolOutcome = WaSendOutcome | { ok: false; error: 'pool_unavailable'
 interface Job {
   deviceId: string | null;
   to: string;
-  loc: LocationPayload;
+  /** null: a text-only message (family verification code). */
+  loc: LocationPayload | null;
   text: string;
   enqueuedAt: number;
   attempts: number;
@@ -116,7 +117,12 @@ export class PoolManager {
     return this.queue.length;
   }
 
-  enqueue(to: string, loc: LocationPayload, text: string, deviceId: string | null = null): Promise<PoolOutcome> {
+  /** Text-only send through the pool, with the same pacing and window counters as locations. */
+  enqueueText(to: string, text: string, deviceId: string | null = null): Promise<PoolOutcome> {
+    return this.enqueue(to, null, text, deviceId);
+  }
+
+  enqueue(to: string, loc: LocationPayload | null, text: string, deviceId: string | null = null): Promise<PoolOutcome> {
     if (this.closed) return Promise.resolve({ ok: false, error: 'shutting_down' });
     if (!this.hasCapacity) return Promise.resolve({ ok: false, error: this.sessions.size ? 'pool_unavailable' : 'no_route' });
     if (this.queue.length >= this.cfg.POOL_QUEUE_MAX) return Promise.resolve({ ok: false, error: 'pool_unavailable' });
@@ -297,7 +303,7 @@ export class PoolManager {
     this.nextAllowedAt.set(key, t + this.cfg.POOL_MIN_GAP_MS + Math.floor(Math.random() * (this.cfg.POOL_JITTER_MS + 1)));
     const slot = Number(this.db.prepare('INSERT INTO pool_sends (session_key, ts) VALUES (?, ?)').run(key, t).lastInsertRowid);
     this.dispatching.add(job);
-    s.send(job.to, job.loc, job.text)
+    (job.loc ? s.send(job.to, job.loc, job.text) : s.sendText(job.to, job.text))
       .then((outcome) => {
         // Nothing was sent: give the number its window slot back (the min-gap pacing still applies,
         // and the device is charged in send_log, capped by DEVICE_NOT_ON_WA_PER_DAY).

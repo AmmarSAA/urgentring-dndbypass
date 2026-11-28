@@ -1,6 +1,7 @@
 package com.dndbypass.urgentring
 
 import android.app.Application
+import android.os.SystemClock
 import com.dndbypass.urgentring.backend.BackendClient
 import com.dndbypass.urgentring.billing.BillingManager
 import com.dndbypass.urgentring.billing.TierRepository
@@ -15,7 +16,12 @@ import com.dndbypass.urgentring.data.LOCATION_SHARE_LOG_RETENTION_MILLIS
 import com.dndbypass.urgentring.data.PhoneNumberNormalizer
 import com.dndbypass.urgentring.locationshare.family.FamilyListener
 import com.dndbypass.urgentring.locationshare.family.FamilyPairingRepository
+import com.dndbypass.urgentring.data.SettingsRepository
 import com.dndbypass.urgentring.screening.AlertController
+import com.dndbypass.urgentring.screening.VoipCallTracker
+import com.dndbypass.urgentring.screening.WhatsAppCallListener
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class UrgentRingApplication : Application() {
@@ -34,6 +40,18 @@ class UrgentRingApplication : Application() {
         // MIUI/aggressive-battery-manager failure mode) rather than the app just
         // silently failing to act while already running.
         DebugLogger.log(this, "Application process started")
+
+        // WhatsApp ring-through: an OEM skin (MIUI Autostart) may have kept the notification
+        // listener unbound while the process was dead. Ask for it back shortly after start;
+        // ListenerHealth's "not detected" warning counts its grace period from here.
+        VoipCallTracker.markProcessStart(SystemClock.elapsedRealtime())
+        AppCoroutineScope.io.launch {
+            delay(LISTENER_REBIND_DELAY_MS)
+            WhatsAppCallListener.rebindIfNeeded(
+                this@UrgentRingApplication,
+                SettingsRepository(this@UrgentRingApplication).whatsAppCallsEnabled.first()
+            )
+        }
 
         // Membership plans: the channel gate follows the last tier the server reported (cached on
         // the phone), so a missed call handled right after a reboot is gated correctly offline.
@@ -84,5 +102,9 @@ class UrgentRingApplication : Application() {
             eventDao.trimToNewest(CALL_EVENT_MAX_ROWS)
             db.locationShareLogDao().pruneOlderThan(System.currentTimeMillis() - LOCATION_SHARE_LOG_RETENTION_MILLIS)
         }
+    }
+
+    private companion object {
+        const val LISTENER_REBIND_DELAY_MS = 1_500L
     }
 }

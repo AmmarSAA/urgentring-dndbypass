@@ -262,6 +262,8 @@ internal fun channelTitle(type: LocationChannelType): Int = when (type) {
 internal fun ContactCard(
     contact: LocationShareContact,
     checks: LocationShareChecks,
+    /** This phone can use "Urgent Ring app" at all (verified number or a QR pairing): picks the setup hint. */
+    familyVerified: Boolean = true,
     availability: (LocationChannelType) -> ChannelAvailability,
     onToggle: (LocationChannelType, Boolean) -> Unit,
     onRemove: () -> Unit
@@ -320,7 +322,8 @@ internal fun ContactCard(
                 state == ChannelAvailability.ComingSoon -> stringResource(R.string.channel_coming_soon)
                 state is ChannelAvailability.NeedsSetup -> stringResource(
                     when (state.reason) {
-                        SetupReason.NOT_PAIRED -> R.string.channel_family_push_needs_pairing
+                        SetupReason.NOT_PAIRED ->
+                            if (familyVerified) R.string.channel_family_push_needs_pairing else R.string.channel_family_push_verify_first
                         SetupReason.NO_TELEPHONY -> R.string.channel_auto_sms_no_telephony
                         SetupReason.SMS_PERMISSION ->
                             if (isSelected) R.string.channel_auto_sms_needs_permission else R.string.channel_auto_sms_desc
@@ -328,6 +331,7 @@ internal fun ContactCard(
                         SetupReason.SENDER_NAME -> R.string.channel_needs_sender_name
                         SetupReason.NUMBER_FORMAT -> R.string.channel_needs_e164
                         SetupReason.UNAVAILABLE_NOW -> R.string.feature_unavailable_now
+                        SetupReason.KEY_CHANGED -> R.string.channel_family_push_key_changed
                     }
                 )
                 type.automatic && isSelected && !checks.backgroundLocation ->

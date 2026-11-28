@@ -143,7 +143,13 @@ class UrgentCallScreeningService : CallScreeningService() {
         val ruleDisplayName = decision.rule
             ?.takeIf { it.numberOrDefault != DEFAULT_RULE_KEY }
             ?.displayName
-        val alertSounded = AlertController.startUrgentAlert(applicationContext, ruleDisplayName, rawNumber, userInCall)
+        val alertSounded = AlertController.startUrgentAlert(
+            applicationContext,
+            ruleDisplayName,
+            rawNumber,
+            userInCall,
+            fullScreen = settingsRepository.fullScreenAlertEnabled.first()
+        )
         DebugLogger.log(applicationContext, "alertSounded=$alertSounded")
         val eventId = decision.eventId
         if (alertSounded && eventId != null) {

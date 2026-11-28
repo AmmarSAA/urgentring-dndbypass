@@ -1,12 +1,7 @@
 package com.dndbypass.urgentring.screening
 
-import android.annotation.SuppressLint
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.telecom.TelecomManager
-import android.telephony.TelephonyManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -85,6 +80,10 @@ import kotlinx.coroutines.launch
  *
  * The keyguard is deliberately not dismissed: requestDismissKeyguard would put the PIN
  * bouncer over this screen. setShowWhenLocked/setTurnScreenOn are enough.
+ *
+ * The Answer/Decline logic lives in [UrgentCallActions], shared with the full-screen overlay
+ * (UrgentCallOverlay) that stands in for this screen when an OEM skin drops its start.
+ * [AlertUiState] records whether this screen is in front, so that fallback knows.
  */
 class IncomingUrgentCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -127,78 +126,29 @@ class IncomingUrgentCallActivity : ComponentActivity() {
         setIntent(intent)
     }
 
-    /**
-     * Whether the call behind alert [alertId] is still ringing. With READ_PHONE_STATE denied
-     * the state is unknown; then the alert still being active is the best signal we have
-     * (without that permission it can only stop via the buttons or the timeout).
-     */
-    private fun isRingingFor(alertId: Long?): Boolean {
-        val active = AlertController.activeAlert.value
-        if (alertId == null || active?.id != alertId) return false
-        // A WhatsApp call rings for as long as its call notification is still up.
-        if (active.source == CallSource.WHATSAPP) return VoipCallTracker.isRinging(active.voipKey)
-        val state = CallStateWatcher.currentCallState(this) ?: return true
-        return state == TelephonyManager.CALL_STATE_RINGING
+    override fun onResume() {
+        super.onResume()
+        val alertId = AlertController.activeAlert.value?.id
+        AlertUiState.markResumed(alertId)
+        // The call screen is in front: the Android 15 pre-start banner (and any fallback
+        // overlay, which would sit on top of this screen) is no longer needed.
+        UrgentCallOverlay.dismiss()
+        DebugLogger.log(this, "Call screen resumed for alert #$alertId")
     }
 
-    @SuppressLint("MissingPermission") // ANSWER_PHONE_CALLS may be denied; the SecurityException is handled
-    @Suppress("DEPRECATION")
+    override fun onPause() {
+        AlertUiState.markPaused()
+        super.onPause()
+    }
+
     private fun answerCall(alert: UrgentAlert?) {
-        val alertId = alert?.id
-        val ringing = isRingingFor(alertId)
-        AlertController.stopAlert(this, alertId, "Answer tapped on call screen")
-        if (alert?.source == CallSource.WHATSAPP) {
-            when {
-                !ringing -> showFeedback(getString(R.string.whatsapp_call_not_ringing))
-                // Opened while this screen is still visible, so WhatsApp may come to the front.
-                !VoipCallTracker.openWhatsAppCallScreen(this, alert.voipKey) ->
-                    showFeedback(getString(R.string.whatsapp_answer_failed))
-            }
-        } else if (ringing) {
-            val telecomManager = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
-            runCatching { telecomManager.acceptRingingCall() }
-                .onFailure {
-                    DebugLogger.log(this, "acceptRingingCall FAILED: ${it.message}")
-                    showFeedback(getString(R.string.g3_alert_answer_failed))
-                }
-        } else {
-            showFeedback(getString(R.string.g3_alert_not_ringing))
-        }
+        UrgentCallActions.answer(this, alert, "call screen")
         finish()
     }
 
-    @SuppressLint("MissingPermission") // ANSWER_PHONE_CALLS may be denied; the SecurityException is handled
-    @Suppress("DEPRECATION")
     private fun declineCall(alert: UrgentAlert?) {
-        val alertId = alert?.id
-        val ringing = isRingingFor(alertId)
-        AlertController.stopAlert(this, alertId, "Decline tapped on call screen")
-        if (alert?.source == CallSource.WHATSAPP) {
-            when {
-                !ringing -> showFeedback(getString(R.string.whatsapp_call_not_ringing))
-                VoipCallTracker.declineWhatsAppCall(this, alert.voipKey) -> Unit
-                // No Decline action exposed: let the user decline on WhatsApp's own screen.
-                VoipCallTracker.openWhatsAppCallScreen(this, alert.voipKey) ->
-                    showFeedback(getString(R.string.whatsapp_decline_in_whatsapp))
-                else -> showFeedback(getString(R.string.whatsapp_decline_failed))
-            }
-        } else if (ringing) {
-            // So the location-share watch doesn't treat this deliberate decline as a miss.
-            MissedCallDetector.noteDeclinedFromApp()
-            val telecomManager = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
-            runCatching { telecomManager.endCall() }
-                .onFailure {
-                    DebugLogger.log(this, "endCall FAILED: ${it.message}")
-                    showFeedback(getString(R.string.g3_alert_decline_failed))
-                }
-        } else {
-            showFeedback(getString(R.string.g3_alert_not_ringing))
-        }
+        UrgentCallActions.decline(this, alert, "call screen")
         finish()
-    }
-
-    private fun showFeedback(message: String) {
-        Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
     }
 
     companion object {
@@ -208,7 +158,7 @@ class IncomingUrgentCallActivity : ComponentActivity() {
 }
 
 @Composable
-private fun IncomingCallScreen(
+internal fun IncomingCallScreen(
     callerName: String?,
     callerNumber: String?,
     isWhatsApp: Boolean,

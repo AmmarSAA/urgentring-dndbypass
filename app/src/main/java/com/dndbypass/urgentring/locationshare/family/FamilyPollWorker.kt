@@ -7,7 +7,13 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.dndbypass.urgentring.data.AppCoroutineScope
 import com.dndbypass.urgentring.data.DebugLogger
+import com.dndbypass.urgentring.data.SettingsRepository
+import com.dndbypass.urgentring.locationshare.family.v2.FamilyIdentity
+import com.dndbypass.urgentring.locationshare.family.v2.FamilyRequests
+import com.dndbypass.urgentring.locationshare.family.v2.FamilyVerification
+import com.dndbypass.urgentring.screening.WhatsAppCallListener
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -21,11 +27,23 @@ class FamilyPollWorker(context: Context, params: WorkerParameters) : CoroutineWo
         // Runs even while the service is up: its connection may be in backoff. Duplicates are skipped.
         val repository = FamilyPairingRepository.get(applicationContext)
         val pairings = repository.current()
-        val subscriptions = FamilyListener.subscriptions(pairings)
+        val identity = FamilyIdentity.get(applicationContext)
+        val inbox = FamilyListener.inboxOf(applicationContext)
+        val subscriptions = FamilyListener.subscriptions(pairings, inbox)
         if (subscriptions.isEmpty()) return Result.success()
+        // Family v2: refresh the add-request lists at most once an hour (hints on the inbox can be missed).
+        if (identity.isVerified && System.currentTimeMillis() - identity.lastRequestSyncMillis > REQUEST_SYNC_INTERVAL_MS) {
+            runCatching { FamilyVerification.refresh(applicationContext) }
+            runCatching { FamilyRequests.sync(applicationContext) }
+        }
         var failed = false
         subscriptions.forEach { (server, topics) ->
-            val since = pairings.filter { it.topic in topics }.minOfOrNull { it.lastReceivedSeconds }
+            val inboxSince = if (inbox != null && inbox.second in topics) {
+                identity.lastInboxSeconds.takeIf { it > 0 } ?: (System.currentTimeMillis() / 1000 - INBOX_FIRST_POLL_SECONDS)
+            } else {
+                null
+            }
+            val since = (pairings.filter { it.topic in topics }.map { it.lastReceivedSeconds } + listOfNotNull(inboxSince)).minOrNull()
                 ?: (System.currentTimeMillis() / 1000)
             try {
                 NtfyClient.poll(server, topics, since).forEach { FamilyMessageHandler.handle(applicationContext, it) }
@@ -38,11 +56,18 @@ class FamilyPollWorker(context: Context, params: WorkerParameters) : CoroutineWo
         }
         return if (failed) Result.retry() else Result.success()
     }
+
+    private companion object {
+        const val REQUEST_SYNC_INTERVAL_MS = 60 * 60_000L
+        const val INBOX_FIRST_POLL_SECONDS = 12 * 60 * 60L
+    }
 }
 
 /**
- * Restarts the listener after a reboot or an app update (both are allowed to start a
- * foreground service from the background).
+ * Restarts background parts after a reboot or an app update (both are allowed to start a
+ * foreground service from the background): the family-push listener, and a rebind of the
+ * WhatsApp call listener when WhatsApp ring-through is on (an update or an OEM skin can leave
+ * it unbound). The class name stays for the manifest.
  */
 class FamilyBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -50,6 +75,11 @@ class FamilyBootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         AppCoroutineScope.io.launch {
             try {
+                DebugLogger.log(context.applicationContext, "Boot/update receiver: ${intent.action?.substringAfterLast('.')}")
+                WhatsAppCallListener.rebindIfNeeded(
+                    context.applicationContext,
+                    SettingsRepository(context.applicationContext).whatsAppCallsEnabled.first()
+                )
                 FamilyListener.sync(context.applicationContext)
             } finally {
                 pending.finish()

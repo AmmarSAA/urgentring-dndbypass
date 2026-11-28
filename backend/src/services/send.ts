@@ -31,6 +31,8 @@ export interface Features {
   waOwnLink: boolean;
   waCloud: boolean;
   telegram: boolean;
+  /** Family v2: number verification, in-app encrypted relay, add-requests (FEATURE_FAMILY_V2). */
+  familyV2: boolean;
 }
 
 export interface ChannelResult {
@@ -75,6 +77,7 @@ export class SendService {
       waOwnLink: this.cfg.FEATURE_WA_OWN_LINK && this.userLinks !== null,
       waCloud: this.cloud?.enabled === true,
       telegram: this.telegram.enabled,
+      familyV2: this.cfg.FEATURE_FAMILY_V2,
     };
   }
 

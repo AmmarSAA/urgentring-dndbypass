@@ -50,7 +50,9 @@ import com.dndbypass.urgentring.data.LocationShareStatus
 import com.dndbypass.urgentring.locationshare.channel.LocationChannelType
 import com.dndbypass.urgentring.locationshare.channel.LocationDispatcher
 import com.dndbypass.urgentring.locationshare.channel.SkipReason
+import com.dndbypass.urgentring.locationshare.family.FamilyPushChannel
 import com.dndbypass.urgentring.screening.WhatsAppCallLogic
+import com.dndbypass.urgentring.screening.WhatsAppMissedCallLogic
 import com.dndbypass.urgentring.ui.common.EmptyState
 import com.dndbypass.urgentring.ui.common.IconTile
 import com.dndbypass.urgentring.ui.common.ListDivider
@@ -287,6 +289,8 @@ private fun LocationSendRow(entry: LocationShareLogEntry) {
                 "not_on_whatsapp" -> R.string.activity_location_failed_not_on_whatsapp
                 "telegram_not_linked" -> R.string.activity_location_failed_telegram_not_linked
                 "rate_limited" -> R.string.activity_location_failed_server_limit
+                FamilyPushChannel.DETAIL_NOT_APP_USER -> R.string.activity_location_failed_not_app_user
+                FamilyPushChannel.DETAIL_KEY_CHANGED -> R.string.activity_location_skipped_key_changed
                 else -> R.string.activity_location_failed
             }
             LocationShareStatus.RATE_LIMITED -> R.string.activity_location_rate_limited
@@ -299,6 +303,7 @@ private fun LocationSendRow(entry: LocationShareLogEntry) {
                 SkipReason.SHORT_RING.name -> R.string.activity_location_skipped_short_ring
                 SkipReason.NOTICE_OFF.name -> R.string.activity_location_skipped_notice_off
                 SkipReason.TOO_LATE.name -> R.string.activity_location_skipped_too_late
+                SkipReason.KEY_CHANGED.name -> R.string.activity_location_skipped_key_changed
                 LocationDispatcher.DETAIL_NO_LOCATION -> R.string.activity_location_skipped_no_fix
                 else -> R.string.activity_location_skipped
             }
@@ -308,7 +313,10 @@ private fun LocationSendRow(entry: LocationShareLogEntry) {
     ActivityRow(
         leadingIcon = Icons.Filled.LocationOn,
         leadingTone = if (failed) TileTone.Error else TileTone.Secondary,
-        headline = entry.displayName ?: entry.normalizedNumber,
+        headline = (entry.displayName ?: entry.normalizedNumber).let { who ->
+            // After a missed WhatsApp call (call key "wa:..."), tagged like WhatsApp call rows.
+            if (WhatsAppMissedCallLogic.isWhatsAppCallKey(entry.callKey)) stringResource(R.string.activity_whatsapp_caller, who) else who
+        },
         time = timeLabel(entry.createdMillis),
         statusIcon = Icons.Filled.LocationOn,
         status = stringResource(R.string.g3_activity_location_line, channel, status),

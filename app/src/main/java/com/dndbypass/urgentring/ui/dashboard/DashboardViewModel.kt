@@ -2,6 +2,7 @@ package com.dndbypass.urgentring.ui.dashboard
 
 import android.app.Application
 import android.os.Build
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dndbypass.urgentring.data.AppDatabase
@@ -16,8 +17,14 @@ import com.dndbypass.urgentring.locationshare.channel.LocationChannelRegistry
 import com.dndbypass.urgentring.locationshare.channel.LocationChannelType
 import com.dndbypass.urgentring.locationshare.channel.SmsLocationChannel
 import com.dndbypass.urgentring.locationshare.family.FamilyPairingRepository
+import com.dndbypass.urgentring.permissions.PermissionsHelper
+import com.dndbypass.urgentring.screening.ListenerHealth
+import com.dndbypass.urgentring.screening.VoipCallTracker
 import com.dndbypass.urgentring.screening.WhatsAppCallListener
 import com.dndbypass.urgentring.tile.TileLogic
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -36,6 +43,33 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
 
     val whatsAppCallsEnabled = settingsRepository.whatsAppCallsEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val fullScreenAlertEnabled = settingsRepository.fullScreenAlertEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    // Re-evaluates the listener warning once a second for a while after each resume, so it
+    // appears when the grace period runs out even if nothing else changes.
+    private val healthTick = MutableStateFlow(0L)
+    private var healthTickJob: Job? = null
+
+    /**
+     * WhatsApp ring-through is on and Notification access granted, but the listener still isn't
+     * connected after the grace period: the phone (often MIUI Autostart) stopped it.
+     */
+    val whatsAppListenerStopped = combine(
+        settingsRepository.whatsAppCallsEnabled,
+        VoipCallTracker.listenerState,
+        healthTick
+    ) { enabled, state, _ ->
+        ListenerHealth.shouldWarn(
+            enabled = enabled,
+            accessGranted = PermissionsHelper.isNotificationListenerEnabled(app),
+            connected = state.connected,
+            nowElapsed = SystemClock.elapsedRealtime(),
+            lastRebindElapsed = state.lastRebindRequestElapsed,
+            processStartElapsed = VoipCallTracker.processStartElapsed
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     // Starts hidden so the prompt never flashes in before the stored state is read.
     val showAddTilePrompt = combine(settingsRepository.qsTileAdded, settingsRepository.qsTilePromptDismissed) { added, dismissed ->
@@ -98,7 +132,18 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
     fun rebindWhatsAppListenerIfNeeded() {
         viewModelScope.launch {
             WhatsAppCallListener.rebindIfNeeded(getApplication(), settingsRepository.whatsAppCallsEnabled.first())
+            healthTickJob?.cancel()
+            healthTickJob = viewModelScope.launch {
+                repeat(HEALTH_TICKS) {
+                    healthTick.value = SystemClock.elapsedRealtime()
+                    delay(1_000)
+                }
+            }
         }
+    }
+
+    private companion object {
+        const val HEALTH_TICKS = 15
     }
 
     fun setQsTileAdded() {

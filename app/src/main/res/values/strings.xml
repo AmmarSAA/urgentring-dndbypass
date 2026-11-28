@@ -34,7 +34,8 @@
     <string name="whatsapp_disclosure_title">WhatsApp calls need Notification access</string>
     <string name="whatsapp_disclosure_body_access">To notice an incoming WhatsApp call, Urgent Ring needs Android\'s Notification access. That access lets an app read the notifications shown on your phone.</string>
     <string name="whatsapp_disclosure_body_use">Android passes every notification to apps with this access. Urgent Ring discards anything not from WhatsApp or WhatsApp Business without looking at it, and only checks whether a WhatsApp notification is an incoming call. For calls it reads who is calling, so your caller rules can decide whether the call rings through Silent/Do Not Disturb.</string>
-    <string name="whatsapp_disclosure_body_privacy">Everything happens on your phone. Nothing about your calls or notifications is sent to us or anyone else. Urgent Ring stores a short call history (the caller\'s number, or their WhatsApp name if no number is known, and the time), the same as for phone calls, to count repeat calls and show your Activity log. It is deleted after 7 days.</string>
+    <string name="whatsapp_disclosure_body_privacy">Everything happens on your phone. Apart from the location sharing below, nothing about your calls or notifications is sent to us or anyone else. Urgent Ring stores a short call history (the caller\'s number, or their WhatsApp name if no number is known, and the time), the same as for phone calls, to count repeat calls and show your Activity log. It is deleted after 7 days.</string>
+    <string name="whatsapp_disclosure_location_line">If you share your location with family (Location sharing, off unless you turn it on), a missed WhatsApp call from one of them can also send them your location, in the ways you chose for that person. Declining their call in WhatsApp counts as missing it.</string>
     <string name="whatsapp_disclosure_body_revoke">You can turn WhatsApp calls off here, or remove Notification access in Settings, at any time.</string>
     <string name="whatsapp_disclosure_continue">Continue</string>
     <string name="whatsapp_disclosure_decline">Not now</string>
@@ -78,6 +79,7 @@
     <string name="location_auto_channel_name">Location sent automatically</string>
     <string name="location_auto_channel_desc">Tells you when Urgent Ring sent your location to a caller after a missed call</string>
     <string name="location_prompt_title">Missed call from %1$s</string>
+    <string name="location_prompt_title_whatsapp">Missed WhatsApp call from %1$s</string>
     <string name="location_prompt_text">Tap to send your location</string>
     <string name="location_prompt_text_both">Tap to send your location by text or WhatsApp</string>
     <string name="location_prompt_text_auto_failed">Couldn\'t send your location automatically. Tap to send it yourself.</string>
@@ -87,7 +89,7 @@
     <string name="location_auto_sent_public_title">Location sent automatically</string>
     <string name="location_auto_working_title">Handling a missed call…</string>
     <string name="location_auto_sent_text_sms">Sent automatically by text message after their missed call.</string>
-    <string name="location_auto_sent_text_family">Sent automatically to their phone (family push) after their missed call.</string>
+    <string name="location_auto_sent_text_family">Sent automatically to their Urgent Ring app, end-to-end encrypted, after their missed call.</string>
 
     <!-- The automatic text message. %1$s = the user's name, %2$s = map link, %3$d = accuracy in meters, %4$s = time of the fix. -->
     <string name="auto_sms_message">%1$s missed your call. Location: %2$s (accuracy %3$d m, %4$s). Sent automatically by Urgent Ring.</string>
@@ -99,12 +101,13 @@
     <!-- Location sharing: prominent disclosure -->
     <string name="location_disclosure_title">Location sharing uses your location</string>
     <string name="location_disclosure_collect">Urgent Ring collects location data to share your location with the contacts you pick, after you miss a call from them, even when the app is closed or not in use.</string>
+    <string name="location_disclosure_whatsapp_calls">• Missed WhatsApp calls (only while \"Ring through for WhatsApp calls\" is on): a missed WhatsApp call from a contact you set to share automatically counts the same as a missed phone call, so your location is sent to them in the same ways. Declining their call in WhatsApp counts as missing it. Urgent Ring notices the missed call from WhatsApp\'s call and missed-call notifications on your phone; if it can\'t tell for sure the call wasn\'t answered (for example on WhatsApp on a computer), you only get the tap-to-send prompt. You can turn this off on the Location sharing screen.</string>
     <string name="location_disclosure_auto_sms">• Automatic text message (if you turn it on for a contact): right after a missed call from that contact, Urgent Ring itself sends a text message (SMS) from your phone to their number, with a map link to your location. You are not asked each time. Your carrier\'s normal SMS charges apply.</string>
-    <string name="location_disclosure_family">• Family push (if you pair with a family member\'s Urgent Ring by QR code): after a missed call from them, your location is sent automatically to their phone, without asking you each time. It is encrypted on your phone and passed on by the ntfy relay service (ntfy.sh, or a server you set), which keeps the encrypted message for up to about 12 hours so a phone that was offline still gets it. The relay can\'t read it, only the paired phone can, but it sees your IP address, a random channel name and when messages are sent. While paired, the app stays connected to the relay to receive their location when they miss your call.</string>
+    <string name="location_disclosure_family">• Urgent Ring app (if you choose it for a family member): after a missed call from them, your location is sent automatically to their Urgent Ring, without asking you each time. It is end-to-end encrypted on your phone, so only their phone can read it. If you both verified your numbers, it is passed on by Urgent Ring\'s server and the ntfy relay service; to find out whether they use Urgent Ring, your phone asks the server about their number only (never your address book). If you paired by QR code, it goes through the ntfy relay only (ntfy.sh, or a server you set). The relay keeps the encrypted message for up to about 12 hours so a phone that was offline still gets it, and sees IP addresses, a random channel name and when messages are sent. Urgent Ring\'s server also records which verified users send alerts or requests to each other, and when (kept 7 days; requests 30 days), and keyed hashes of numbers you look up (48 hours), to limit abuse. If their security key changes (a new phone, or someone else verified their number), automatic sending to them pauses until you confirm it on the Family screen. While you can receive alerts, the app stays connected to the relay.</string>
     <string name="location_disclosure_auto_limits">• Automatic sending happens only after a call that rang at least 15 seconds, at most once every 15 minutes per person, and you get a notification each time. If that notification is switched off, nothing is sent automatically.</string>
     <string name="location_disclosure_tap">• Tap-to-send: a notification opens your SMS or WhatsApp app with your location filled in. Nothing is sent until you press Send.</string>
     <string name="location_disclosure_server">• Automatic WhatsApp or Telegram (Basic and Pro plans, if you turn it on for a contact): after a missed call from that contact, your location, your sender name, your time zone and, for WhatsApp, their number are sent to Urgent Ring\'s server. The server sends the message from Urgent Ring\'s WhatsApp numbers or Telegram bot or, on Pro, from your own linked WhatsApp. It uses your location only to send that message and doesn\'t keep it.</string>
-    <string name="location_disclosure_privacy">Your location is only sent to the contacts you chose, in the ways you chose. Apart from automatic WhatsApp / Telegram (sent through Urgent Ring\'s server, as above), it is never sent to us. It is not used for ads or analytics and not kept in any history. The Activity log lists each automatic send (without the location).</string>
+    <string name="location_disclosure_privacy">Your location is only sent to the contacts you chose, in the ways you chose. Apart from automatic WhatsApp / Telegram (sent through Urgent Ring\'s server, as above), it is never readable by us: app-to-app alerts pass through our server only end-to-end encrypted. It is not used for ads or analytics and not kept in any history. The Activity log lists each automatic send (without the location).</string>
     <string name="location_disclosure_revoke">You can change this per contact, turn it off, or withdraw consent at any time on this screen.</string>
     <string name="location_disclosure_continue">Continue</string>
     <string name="location_disclosure_decline">No thanks</string>
@@ -125,9 +128,12 @@
     <string name="location_share_state_on_ready">On</string>
     <string name="location_share_state_on_not_ready">On, but not ready — see below</string>
     <string name="location_share_state_off">Off</string>
-    <string name="location_share_intro">When you miss a call from someone listed below, Urgent Ring shares your location with them in the ways you choose for that person: automatically to a paired family phone (family push) or by text message, or with a notification you tap to send it yourself. Declining a call from your phone\'s call screen counts as missing it.</string>
-    <string name="location_share_intro_no_sms">When you miss a call from someone listed below, Urgent Ring shares your location with them in the ways you choose for that person: automatically to a paired family phone (family push), or with a notification you tap to send it yourself. Declining a call from your phone\'s call screen counts as missing it.</string>
+    <string name="location_share_intro">When you miss a call from someone listed below, Urgent Ring shares your location with them in the ways you choose for that person: automatically in their Urgent Ring app (end-to-end encrypted), by automatic WhatsApp from Urgent Ring\'s number (through Urgent Ring\'s server, not end-to-end encrypted; Basic and Pro) or by text message, or with a notification you tap to send it yourself. Declining a call from your phone\'s call screen counts as missing it.</string>
+    <string name="location_share_intro_no_sms">When you miss a call from someone listed below, Urgent Ring shares your location with them in the ways you choose for that person: automatically in their Urgent Ring app (end-to-end encrypted) or by automatic WhatsApp from Urgent Ring\'s number (through Urgent Ring\'s server, not end-to-end encrypted; Basic and Pro), or with a notification you tap to send it yourself. Declining a call from your phone\'s call screen counts as missing it.</string>
     <string name="location_share_limits">Automatic sends: only after a call that rang at least %2$d seconds, once per missed call, at most one per caller every %1$d minutes, never for a waiting call you may have answered, and never while the \"Location sent automatically\" notification is off. Tap-to-send prompts: at most one per caller every 15 minutes.</string>
+    <string name="location_share_whatsapp_calls_title">Also after missed WhatsApp calls</string>
+    <string name="location_share_whatsapp_calls_desc">A missed WhatsApp call from someone below who has an automatic option counts like a missed phone call. Declining it in WhatsApp counts as missing it. Answering or declining it on Urgent Ring\'s screen doesn\'t.</string>
+    <string name="location_share_whatsapp_calls_needs_listener">Turn on WhatsApp calls on Home first (it needs Notification access).</string>
     <string name="location_share_caller_id_warning">Caller ID can be faked, so only add people you trust.</string>
     <string name="location_share_not_ready_title">Not ready yet</string>
     <string name="location_share_to_turn_on_title">To turn this on</string>
@@ -191,9 +197,10 @@
     <string name="location_share_keep_one">Keep at least one way selected. To stop sharing with this caller, remove them.</string>
 
     <!-- Channel names and hints (per caller) -->
-    <string name="channel_family_push">Family push</string>
-    <string name="channel_family_push_desc">Encrypted, straight to their Urgent Ring app.</string>
-    <string name="channel_family_push_needs_pairing">Needs pairing with their phone first.</string>
+    <string name="channel_family_push">Urgent Ring app (encrypted)</string>
+    <string name="channel_family_push_desc">End-to-end encrypted, straight to their Urgent Ring app. Free.</string>
+    <string name="channel_family_push_needs_pairing">They need Urgent Ring with a verified number (or pair by QR code).</string>
+    <string name="channel_family_push_verify_first">Verify your own number on the Family screen first (or pair by QR code).</string>
     <string name="channel_auto_sms">Automatic text message</string>
     <string name="channel_auto_sms_desc">Sends a text from your phone right after the missed call.</string>
     <string name="channel_auto_sms_needs_permission">Permission to send texts is off, so the tap-to-send prompt is used instead.</string>
@@ -215,7 +222,8 @@
     <string name="activity_location_rate_limited">not sent (hourly limit reached)</string>
     <string name="activity_location_skipped_background">not sent (needs \"Allow all the time\" location)</string>
     <string name="activity_location_skipped_no_fix">not sent (no location fix)</string>
-    <string name="activity_location_skipped_uncertain">not sent (waiting call — may have been answered)</string>
+    <string name="activity_location_skipped_uncertain">not sent (the call may have been answered)</string>
+    <string name="activity_location_skipped_key_changed">not sent (their security key changed: confirm it on the Family screen)</string>
     <string name="activity_location_skipped_not_ready">not sent (needs setup)</string>
     <string name="activity_location_skipped_plan">not sent (not in your plan)</string>
     <string name="activity_location_skipped_consent">not sent (accept the updated location disclosure first)</string>
@@ -236,19 +244,22 @@
     <string name="support_no_app">No app found to open this</string>
 
     <!-- Location sharing screen: family push section -->
-    <string name="location_share_family_desc">Pair with a family member\'s Urgent Ring by QR code. After a missed call from them, your location goes straight to their phone, encrypted, and theirs comes to you when they miss your call. Free.</string>
-    <string name="location_share_family_none">No family phone paired yet.</string>
+    <string name="location_share_family_desc">If your family members use Urgent Ring too, verify your number once and your location goes straight to their Urgent Ring after a missed call from them, end-to-end encrypted. Theirs comes to you when they miss your call. Pairing in person by QR code also works. Free.</string>
+    <string name="location_share_family_none">Number not verified, and no family phone paired by QR code.</string>
+    <string name="location_share_family_verified">Your number is verified: family members who use Urgent Ring get your location in their app.</string>
+    <string name="location_share_whatsapp_fallback_title">If they don\'t have Urgent Ring, send by WhatsApp instead</string>
+    <string name="location_share_whatsapp_fallback_desc">For people set to \"Urgent Ring app\" who don\'t use Urgent Ring (checked with Urgent Ring\'s server), the automatic WhatsApp message is sent instead (Basic and Pro, through Urgent Ring\'s server, not end-to-end encrypted). Someone who uses Urgent Ring never gets it by WhatsApp: if their app can\'t be reached, or their security key changed and you haven\'t confirmed it, you get the tap-to-send prompt. On Free, you always get the prompt.</string>
     <plurals name="location_share_family_count">
         <item quantity="one">%1$d family phone paired.</item>
         <item quantity="other">%1$d family phones paired.</item>
     </plurals>
-    <string name="location_share_family_open">Family push and pairing</string>
+    <string name="location_share_family_open">Family: verified number and QR pairing</string>
 
     <!-- Family push screen -->
-    <string name="family_title">Family push</string>
+    <string name="family_title">Family</string>
     <string name="family_back">Back</string>
-    <string name="family_intro_title">Pair with a family member</string>
-    <string name="family_intro">Both of you need Urgent Ring. One phone shows a QR code, the other scans it. From then on, when you miss a call from them, your phone sends them your location automatically. When they miss yours, you get a notification that opens their location on a map. Messages are encrypted with a key only your two phones have and go through the ntfy relay (ntfy.sh by default), which can\'t read them.</string>
+    <string name="family_intro_title">Family location alerts</string>
+    <string name="family_intro">When you miss a call from a family member, Urgent Ring can send them your location automatically, and when they miss yours, you get theirs. If both of you use Urgent Ring and verified your numbers, it goes app to app, end-to-end encrypted: nobody else can read it, not even Urgent Ring. If they don\'t use Urgent Ring, it can go by WhatsApp instead (Basic). No QR code needed; pairing in person by QR code still works too.</string>
     <string name="family_warn_sharing_off">Location sharing is off, so nothing is sent to your family member. Turn it on in Location sharing.</string>
     <string name="family_warn_background_location">Automatic sending needs location \"Allow all the time\". Until then, after a missed call from them you get the tap-to-send prompt instead.</string>
     <string name="family_warn_notifications">Notifications are off, so you won\'t see their location alerts.</string>
@@ -256,7 +267,7 @@
     <string name="family_finish_location_setup">Finish location setup</string>
     <string name="family_status_listening">Connected to the relay: alerts arrive within seconds. A \"Family push\" notification shows while this runs.</string>
     <string name="family_status_polling">Not connected right now: alerts are checked about every 15 minutes, and arrive instantly again once Urgent Ring is opened or the phone restarts.</string>
-    <string name="family_paired_section">Paired phones</string>
+    <string name="family_paired_section">Paired by QR code (optional)</string>
     <string name="family_none_paired">Nothing paired yet.</string>
     <string name="family_via_server">Via %1$s</string>
     <string name="family_not_confirmed">Waiting for their phone to confirm the pairing. It finishes the next time both phones are online.</string>
@@ -396,10 +407,10 @@
     <string name="plans_card_terms">%1$s every %2$s. Renews automatically until you cancel in Google Play.</string>
     <string name="plans_card_terms_no_period">%1$s per billing period. Renews automatically until you cancel in Google Play.</string>
     <string name="plans_delete_title">Your data on Urgent Ring\'s server</string>
-    <string name="plans_delete_body">Paid plans keep a little data on Urgent Ring\'s server for this install: the plan link, connected Telegram chats, a linked WhatsApp session and a 30-day send history. Uninstalling the app does not remove it. Delete it here first.</string>
+    <string name="plans_delete_body">Urgent Ring\'s server keeps a little data for this install: for paid plans the plan link, connected Telegram chats, a linked WhatsApp session and a 30-day send history; if you verified your number, its keyed hash and masked form, your app\'s public key and inbox, and add-request records. Uninstalling the app does not remove it. Delete it here first.</string>
     <string name="plans_delete_button">Delete my server data</string>
     <string name="plans_delete_confirm_title">Delete your data on Urgent Ring\'s server?</string>
-    <string name="plans_delete_confirm_body">This unlinks your WhatsApp, disconnects Telegram, removes the plan link and send history, and stops all automatic WhatsApp and Telegram messages. Your Google Play subscription is not cancelled: cancel it in Google Play if you no longer want it, or use Restore purchases later to use it again. Abuse counters tied to your Google Play subscription, with recipients\' numbers only as keyed hashes, can stay for up to 30 days.</string>
+    <string name="plans_delete_confirm_body">This unlinks your WhatsApp, disconnects Telegram, removes the plan link and send history, removes your verified number, its key and your family add-requests, and stops all automatic WhatsApp and Telegram messages. Your Google Play subscription is not cancelled: cancel it in Google Play if you no longer want it, or use Restore purchases later to use it again. Abuse counters tied to your Google Play subscription, with recipients\' numbers only as keyed hashes, can stay for up to 30 days.</string>
     <string name="plans_delete_confirm">Delete</string>
     <string name="plans_delete_cancel">Cancel</string>
     <string name="plans_delete_done">Your data on Urgent Ring\'s server was deleted.</string>
@@ -574,4 +585,159 @@
     <string name="dev_device_none">Not registered with the server</string>
     <string name="dev_save">Save</string>
     <string name="dev_close">Close</string>
+
+    <!-- Full-screen urgent alert (setting, overlay permission, overlay banner) -->
+    <string name="alert_style_section">Alert style</string>
+    <string name="alert_fullscreen_title">Full-screen urgent alert</string>
+    <string name="alert_fullscreen_desc">Shows the urgent call screen over whatever you are doing, like a real incoming call. Off: a notification at the top of the screen instead while you are using your phone.</string>
+    <string name="perm_overlay_title">Display over other apps</string>
+    <string name="perm_overlay_desc">Lets the urgent call screen open even while you are using another app. Urgent Ring draws over other apps only while an urgent call is ringing.</string>
+    <string name="overlay_banner_text">Urgent call from %1$s</string>
+
+    <!-- Xiaomi / Redmi / POCO (MIUI, HyperOS) -->
+    <string name="perm_miui_autostart_title">Autostart</string>
+    <string name="perm_miui_autostart_desc">Xiaomi stops Urgent Ring\'s background parts, including WhatsApp call detection and family alerts, unless Autostart is on. Turn on Autostart for Urgent Ring.</string>
+    <string name="perm_miui_popup_title">Pop-up windows and lock screen</string>
+    <string name="perm_miui_popup_desc">Turn on \"Display pop-up windows while running in the background\" and \"Show on Lock screen\" for Urgent Ring, so the urgent call screen can open over other apps.</string>
+    <string name="perm_unverified_confirm">It\'s on</string>
+    <string name="common_perm_unverified">Android can\'t check this. Open it and make sure it\'s on.</string>
+
+    <!-- WhatsApp call listener health (Home) -->
+    <string name="whatsapp_listener_stopped">WhatsApp calls aren\'t being detected: your phone stopped Urgent Ring in the background.</string>
+    <string name="whatsapp_listener_fix">Fix</string>
+    <string name="g1_home_setup_listener">WhatsApp call detection stopped</string>
+    <string name="g1_home_setup_listener_why">Your phone stopped Urgent Ring in the background, so WhatsApp calls can\'t ring through.</string>
+    <string name="g1_home_setup_overlay">Allow Display over other apps</string>
+    <string name="g1_home_setup_overlay_why">Without it, the urgent call screen may only show as a notification while you use your phone.</string>
+
+    <!-- Family v2: verified numbers, in-app encrypted delivery, add-requests -->
+    <string name="family_v2_number_section">Your number</string>
+    <string name="family_verify_card_title">Verify your number</string>
+    <string name="family_verify_desc">Verify your number once so family members who use Urgent Ring get your location in their app, end-to-end encrypted, and can ask you to add them. No QR code needed.</string>
+    <string name="family_verify_verified_as">%1$s verified</string>
+    <string name="family_verify_verified_desc">Family members who use Urgent Ring and have your number get your location in their app. Only people who already know your number can find out that you use Urgent Ring.</string>
+    <string name="family_verify_moved">Your number is now verified on another phone. Verify again to use it here.</string>
+    <string name="family_verify_unavailable">Number verification isn\'t available in this version of the app. Pairing by QR code still works.</string>
+    <string name="family_verify_button">Verify by WhatsApp</string>
+    <string name="family_verify_change">Change number</string>
+    <string name="family_verify_remove">Remove</string>
+    <string name="family_verify_remove_title">Remove your number?</string>
+    <string name="family_verify_remove_body">Urgent Ring\'s server deletes your number\'s keyed hash and masked form, your app\'s public key, your inbox and your add-requests. Family members then get your location the other ways they chose (WhatsApp or tap-to-send), and you stop getting app-to-app alerts. QR pairings stay as they are.</string>
+    <string name="family_verify_remove_confirm">Remove</string>
+    <string name="family_verify_removed">Your number was removed from Urgent Ring\'s server.</string>
+    <string name="family_verify_title">Verify your number</string>
+    <string name="family_verify_disclosure">When you tap Send code, your phone number goes to Urgent Ring\'s server, which sends a 6-digit code to it by WhatsApp from Urgent Ring\'s number. After that the server keeps only a keyed hash of your number and a masked form (country code and last 3 digits), your app\'s public key and a random inbox name. Urgent Ring\'s server also records which verified users send alerts or requests to each other, and when (kept 7 days; requests 30 days), and keyed hashes of numbers you look up (48 hours), to limit abuse. Other verified Urgent Ring users who already know your number can find out that you use Urgent Ring, and nothing else. You can remove it at any time.</string>
+    <string name="family_verify_number_label">Your phone number</string>
+    <string name="family_verify_number_help">With the country code, for example +44 7700 900123</string>
+    <string name="family_verify_send_code">Send code</string>
+    <string name="family_verify_code_sent">We sent a 6-digit code to %1$s on WhatsApp, from Urgent Ring. It works for 10 minutes.</string>
+    <string name="family_verify_code_sent_dev">Test server: the code was written to the server log instead of being sent.</string>
+    <string name="family_verify_code_label">6-digit code</string>
+    <string name="family_verify_confirm">Verify</string>
+    <string name="family_verify_resend">Send a new code</string>
+    <string name="family_verify_resend_in">Send a new code in %1$d s</string>
+    <string name="family_verify_other_number">Use another number</string>
+    <string name="family_verify_done">Number verified. Family members who use Urgent Ring now get your location in their app.</string>
+    <string name="family_error_bad_number">Enter your number with the country code, for example +44 7700 900123.</string>
+    <string name="family_error_code_length">Enter the 6-digit code.</string>
+    <plurals name="family_error_otp_invalid">
+        <item quantity="one">That code isn\'t right. %1$d try left.</item>
+        <item quantity="other">That code isn\'t right. %1$d tries left.</item>
+    </plurals>
+    <string name="family_error_otp_wrong">That code isn\'t right.</string>
+    <string name="family_error_otp_expired">That code expired. Send a new one.</string>
+    <string name="family_error_otp_locked">Too many wrong codes. Wait a while, then send a new code.</string>
+    <string name="family_error_delivery_blocked">This number opted out of messages from Urgent Ring. Send START to Urgent Ring on WhatsApp, then try again.</string>
+    <string name="family_error_not_on_whatsapp">This number doesn\'t have WhatsApp, so the code can\'t be sent.</string>
+    <string name="family_error_delivery_unavailable">Codes can\'t be sent right now. Try again later.</string>
+    <string name="family_error_feature_disabled">This isn\'t available right now. Pairing by QR code still works.</string>
+    <string name="family_error_rate_limited">Too many tries for now. Wait a little and try again.</string>
+    <string name="family_error_network">Couldn\'t reach Urgent Ring. Check your connection and try again.</string>
+    <string name="family_error_keystore">Couldn\'t store the security key on this phone. Try again.</string>
+    <string name="family_error_not_verified">Verify your number first.</string>
+    <string name="family_error_generic">Something went wrong. Try again.</string>
+    <string name="family_notice_ok">OK</string>
+    <string name="family_working">Working…</string>
+    <string name="family_key_changed">Security key changed for %1$s. This is normal after they reinstall Urgent Ring or move to a new phone, but it also happens if someone else verified their number. Your location isn\'t sent to them automatically until you confirm (you get the tap-to-send prompt meanwhile). If you didn\'t expect it, check with them in person first.</string>
+    <string name="family_key_confirm">Confirm new key</string>
+    <string name="family_key_changed_notification_title">Security key changed for %1$s</string>
+    <string name="family_key_changed_notification_text">Automatic location sharing with them is paused until you confirm it on the Family screen. Check with them first if you didn\'t expect it.</string>
+    <string name="channel_family_push_key_changed">Paused: their security key changed. Confirm it on the Family screen.</string>
+
+    <string name="family_members_section">Family</string>
+    <string name="family_members_empty">Nobody yet. Add a family member, or ask someone to add you.</string>
+    <string name="family_members_hint">Tap someone to change how they get your location, in Location sharing.</string>
+    <string name="family_status_app">Gets your location in their Urgent Ring app, end-to-end encrypted</string>
+    <string name="family_status_not_user">Not on Urgent Ring: WhatsApp (Basic) or tap-to-send</string>
+    <string name="family_status_qr">Paired by QR code</string>
+    <string name="family_status_unknown">Not checked yet</string>
+    <string name="family_status_unknown_unverified">Verify your number to see whether they use Urgent Ring</string>
+    <string name="family_add_member">Add family member</string>
+    <string name="family_add_body">After a missed call from them, Urgent Ring sends them your location automatically. To check whether they use Urgent Ring, only this number is looked up (never your address book).</string>
+    <string name="family_add_check">Next</string>
+    <string name="family_add_result_title">Add %1$s?</string>
+    <string name="family_add_result_app_user">%1$s uses Urgent Ring. After a missed call from them, your location goes straight to their app, end-to-end encrypted. Free.</string>
+    <string name="family_add_result_not_user_wa">%1$s doesn\'t use Urgent Ring with a verified number. After a missed call from them, your location goes to them by automatic WhatsApp from Urgent Ring\'s number (through Urgent Ring\'s server, not end-to-end encrypted).</string>
+    <string name="family_add_result_not_user">%1$s doesn\'t use Urgent Ring with a verified number. After a missed call from them, you get the tap-to-send prompt. Automatic WhatsApp needs the Basic plan.</string>
+    <string name="family_add_result_unchecked_wa">Verify your number to find out whether %1$s uses Urgent Ring. Until then, after a missed call from them, your location goes by automatic WhatsApp from Urgent Ring\'s number (not end-to-end encrypted).</string>
+    <string name="family_add_result_unchecked">Verify your number to find out whether %1$s uses Urgent Ring. Until then, after a missed call from them, you get the tap-to-send prompt.</string>
+    <string name="family_add_confirm">Add</string>
+    <string name="family_added">%1$s was added. You can change how they get your location in Location sharing.</string>
+
+    <string name="family_ask_to_be_added">Ask to be added</string>
+    <string name="family_ask_needs_verify">To ask someone to add you, verify your number first. They need Urgent Ring with a verified number too.</string>
+    <string name="family_ask_title">Ask someone to add you</string>
+    <string name="family_ask_body">They get a request in their Urgent Ring app, end-to-end encrypted, with your number, your name and your note. If they accept, you get their location when they miss your call.</string>
+    <string name="family_ask_note_label">Note (optional)</string>
+    <string name="family_ask_note_help">Plain text, up to 80 characters.</string>
+    <string name="family_ask_send">Send request</string>
+    <string name="family_ask_sent">Request sent to %1$s.</string>
+    <string name="family_ask_back_title">Get %1$s\'s location too?</string>
+    <string name="family_ask_back_body">%1$s now gets your location when you miss their call. To also get theirs when they miss yours, send them a request.</string>
+    <string name="family_ask_back_confirm">Send request</string>
+    <string name="family_ask_back_dismiss">Not now</string>
+
+    <string name="family_requests_section">Requests</string>
+    <string name="family_request_in_line">Asks to get your location when you miss their call</string>
+    <string name="family_request_out_pending">Waiting for them</string>
+    <string name="family_request_out_accepted">Added you</string>
+    <string name="family_request_out_expired">No answer</string>
+    <string name="family_request_cancel">Cancel request</string>
+    <string name="family_request_accept">Accept</string>
+    <string name="family_request_accept_confirm_title">Share your location with %1$s?</string>
+    <string name="family_request_accept_confirm_body">%1$s will get your location automatically each time you miss their call (phone or WhatsApp, including calls you decline in WhatsApp), in their Urgent Ring app, end-to-end encrypted. You can remove them from Location sharing at any time.</string>
+    <string name="family_request_accept_not_contact">This number isn\'t in your contacts.</string>
+    <string name="family_request_accept_confirm">Share my location</string>
+    <string name="family_request_self_named">Calls themselves \"%1$s\"</string>
+    <string name="family_request_not_in_contacts">Not in your contacts</string>
+    <string name="family_request_decline">Decline</string>
+    <string name="family_block">Block</string>
+    <string name="family_request_accepted_here">%1$s was added to your Location sharing list.</string>
+    <string name="family_request_not_user">They don\'t use Urgent Ring with a verified number yet.</string>
+    <string name="family_request_exists">You already asked them.</string>
+    <string name="family_request_rate_limited">Too many requests today. Try again tomorrow.</string>
+
+    <string name="family_inbox_alerts">Receive family alerts</string>
+    <string name="family_inbox_alerts_desc">Show a notification when a family member who uses Urgent Ring misses your call and sends their location, or asks to be added. Uses the same relay connection as QR pairings.</string>
+    <string name="family_qr_optional_desc">If you prefer, pair in person by QR code. It needs no number and no Urgent Ring server: messages go only through the ntfy relay, encrypted with a key in the QR code.</string>
+
+    <!-- Family v2: notifications -->
+    <string name="family_alert_title_whatsapp">%1$s couldn\'t answer your WhatsApp call</string>
+    <string name="family_requests_channel_name">Family requests</string>
+    <string name="family_requests_channel_desc">Someone who uses Urgent Ring asks to be added to your family list, or added you to theirs</string>
+    <string name="family_unknown_channel_name">Locations from other Urgent Ring users</string>
+    <string name="family_unknown_channel_desc">A verified Urgent Ring user who isn\'t in your contacts or family list sent you their location</string>
+    <string name="family_unknown_sender_title">%1$s shared their location with you</string>
+    <string name="family_request_title">%1$s (%2$s) asks for your location</string>
+    <string name="family_request_text">If you accept, they get your location automatically each time you miss their call. Tap Accept to review it in Urgent Ring.</string>
+    <string name="family_request_text_with_note">Their note: \"%1$s\". If you accept, they get your location automatically each time you miss their call. Tap Accept to review it in Urgent Ring.</string>
+    <string name="family_request_public_title">Family request</string>
+    <string name="family_request_accepted">%1$s added you</string>
+    <string name="family_request_accepted_text">You\'ll get their location when they miss your call.</string>
+    <string name="activity_location_failed_not_app_user">not sent: they don\'t use Urgent Ring with a verified number</string>
+
+    <!-- Onboarding: overlay step -->
+    <string name="g1_onb_overlay_title">Show urgent calls over other apps</string>
+    <string name="g1_onb_overlay_desc">So the urgent call screen opens even while you are using another app. Urgent Ring draws over other apps only while an urgent call is ringing.</string>
+    <string name="g1_onb_overlay_hint">In Settings, turn on \"Display over other apps\" (or \"Allow display over other apps\") for Urgent Ring, then press Back to return here.</string>
 </resources>

@@ -98,7 +98,50 @@ const schema = z.object({
   REQUESTS_PER_DEVICE_PER_MINUTE: int(120, 1),
   SEND_SYNC_WAIT_MS: int(20_000, 0),
   SEND_LOG_RETENTION_DAYS: int(30, 1),
+
+  // Family v2 (FAMILY_V2.md): verified numbers, in-app end-to-end-encrypted relay, add-requests.
+  FEATURE_FAMILY_V2: bool(true),
+  /** Optional 32-byte base64 key for number hashes; replaces HKDF(ENCRYPTION_KEY, "family-directory-v1"). */
+  FAMILY_PEPPER: optStr,
+  FAMILY_NTFY_SERVER: z.string().default('https://ntfy.sh'),
+  FAMILY_NTFY_TOKEN: optStr,
+  FAMILY_NTFY_TIMEOUT_MS: int(10_000, 100),
+  FAMILY_NTFY_RETRY_MS: int(1000),
+  FAMILY_LOOKUP_PER_HOUR: int(20, 1),
+  FAMILY_LOOKUP_DISTINCT_PER_DAY: int(30, 1),
+  FAMILY_LOOKUP_PER_IP_PER_HOUR: int(60, 1),
+  /** Free sender-bound checks ("is this number the sender of a message I got?") per device per hour. */
+  FAMILY_SENDER_CHECKS_PER_HOUR: int(120, 1),
+  FAMILY_RELAY_PER_HOUR: int(30, 1),
+  FAMILY_RELAY_PER_PAIR_PER_HOUR: int(6, 1),
+  FAMILY_INBOUND_PER_HOUR: int(60, 1),
+  FAMILY_REQUESTS_PER_DAY: int(10, 1),
+  FAMILY_REQUEST_MAX_UNANSWERED: int(5, 1),
+  FAMILY_MAX_PENDING_IN: int(20, 1),
+  FAMILY_REQUEST_TTL_DAYS: int(7, 1),
+  FAMILY_REQUEST_DECLINE_COOLDOWN_DAYS: int(30, 0),
+  FAMILY_ROTATIONS_PER_DAY: int(3, 1),
+  FAMILY_MAX_BLOCKS: int(1000, 1),
+  FAMILY_IDLE_DAYS: int(365, 1),
+  // One-time codes for number verification
+  OTP_SENDERS: z.string().default('cloud,pool'),
+  OTP_DEV_LOG: bool(false),
+  OTP_TTL_MS: int(600_000, 10_000),
+  OTP_MAX_ATTEMPTS: int(5, 1),
+  OTP_RESEND_AFTER_MS: int(60_000),
+  OTP_PER_NUMBER_PER_HOUR: int(3, 1),
+  OTP_PER_NUMBER_PER_DAY: int(6, 1),
+  OTP_PER_DEVICE_PER_DAY: int(5, 1),
+  OTP_PER_IP_PER_HOUR: int(10, 1),
+  OTP_GLOBAL_PER_DAY: int(2000, 1),
+  OTP_POOL_PER_DAY: int(100, 0),
+  OTP_CONFIRM_PER_DEVICE_PER_HOUR: int(20, 1),
+  WA_CLOUD_OTP_TEMPLATE_NAME: z.string().default('urgentring_verify'),
+  /** Languages the OTP template is approved in; the first is the fallback. */
+  WA_CLOUD_OTP_TEMPLATE_LANGS: z.string().default('en'),
 });
+
+export const OTP_SENDER_NAMES = ['cloud', 'pool'] as const;
 
 export type Config = z.infer<typeof schema>;
 
@@ -121,6 +164,21 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (c.RTDN_AUDIENCE && !c.RTDN_SERVICE_ACCOUNT_EMAIL) {
     throw new Error('Invalid configuration: RTDN_SERVICE_ACCOUNT_EMAIL is required when RTDN_AUDIENCE is set');
   }
+  if (c.OTP_DEV_LOG && c.NODE_ENV === 'production') {
+    throw new Error('Invalid configuration: OTP_DEV_LOG=true is not allowed with NODE_ENV=production (codes would be logged)');
+  }
+  for (const s of c.OTP_SENDERS.split(',').map((x) => x.trim()).filter(Boolean)) {
+    if (!(OTP_SENDER_NAMES as readonly string[]).includes(s)) {
+      throw new Error(`Invalid configuration: OTP_SENDERS: unknown sender "${s}" (allowed: ${OTP_SENDER_NAMES.join(', ')})`);
+    }
+  }
+  if (c.FAMILY_PEPPER && Buffer.from(c.FAMILY_PEPPER, 'base64').length !== 32) {
+    throw new Error('Invalid configuration: FAMILY_PEPPER must be 32 bytes, base64 (openssl rand -base64 32)');
+  }
+  if (!/^https?:\/\/[^/\s]+$/.test(c.FAMILY_NTFY_SERVER.replace(/\/+$/, ''))) {
+    throw new Error('Invalid configuration: FAMILY_NTFY_SERVER must be an http(s) origin, e.g. https://ntfy.example.com');
+  }
+  c.FAMILY_NTFY_SERVER = c.FAMILY_NTFY_SERVER.replace(/\/+$/, '');
   return c;
 }
 

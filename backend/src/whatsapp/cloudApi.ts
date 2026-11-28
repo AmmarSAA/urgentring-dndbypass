@@ -40,13 +40,39 @@ export class CloudApiClient {
     };
   }
 
-  async sendTemplate(toE164: string, params: [string, string]): Promise<WaSendOutcome> {
+  /** AUTHENTICATION-category template with a copy-code button (family number verification). */
+  buildAuthPayload(toE164: string, code: string, lang: string) {
+    return {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: toE164.replace(/\D/g, ''),
+      type: 'template',
+      template: {
+        name: this.cfg.WA_CLOUD_OTP_TEMPLATE_NAME,
+        language: { code: lang },
+        components: [
+          { type: 'body', parameters: [{ type: 'text', text: code }] },
+          { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: code }] },
+        ],
+      },
+    };
+  }
+
+  sendAuthTemplate(toE164: string, code: string, lang: string): Promise<WaSendOutcome> {
+    return this.post(this.buildAuthPayload(toE164, code, lang));
+  }
+
+  sendTemplate(toE164: string, params: [string, string]): Promise<WaSendOutcome> {
+    return this.post(this.buildPayload(toE164, params));
+  }
+
+  private async post(payload: unknown): Promise<WaSendOutcome> {
     const url = `https://graph.facebook.com/${this.cfg.WA_CLOUD_GRAPH_VERSION}/${this.cfg.WA_CLOUD_PHONE_NUMBER_ID}/messages`;
     try {
       const res = await this.fetchImpl(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${this.cfg.WA_CLOUD_TOKEN}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(this.buildPayload(toE164, params)),
+        body: JSON.stringify(payload),
       });
       if (res.ok) return { ok: true };
       const body = (await res.json().catch(() => ({}))) as { error?: { code?: number } };

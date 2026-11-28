@@ -2,7 +2,6 @@ package com.dndbypass.urgentring.permissions
 
 import android.app.NotificationManager
 import android.app.role.RoleManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -61,16 +60,23 @@ object PermissionsHelper {
 
     // Undocumented but widely-used deep link straight to MIUI's own per-app permission
     // editor (where "Display pop-up windows while running in the background" lives).
-    // Not guaranteed to exist on every MIUI version/region, so callers should catch
-    // ActivityNotFoundException and fall back to appInfoIntent().
-    fun miuiPermissionEditorIntent(context: Context): Intent =
-        Intent().apply {
-            component = ComponentName(
-                "com.miui.securitycenter",
-                "com.miui.permcenter.permissions.PermissionsEditorActivity"
-            )
-            putExtra("extra_pkgname", context.packageName)
-        }
+    // Not guaranteed to exist on every MIUI version/region; OemCompat.backgroundPopupIntents
+    // has the full fallback chain.
+    fun miuiPermissionEditorIntent(context: Context): Intent = OemCompat.backgroundPopupIntents(context).first()()
+
+    /**
+     * "Display over other apps" (SYSTEM_ALERT_WINDOW). Granting it is what lets Android 10+
+     * start the urgent call screen while another app is in front; Urgent Ring only draws over
+     * other apps while an urgent call is ringing.
+     */
+    fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    /** The overlay switch for this app, then the list of all apps, then app details. */
+    fun overlaySettingsIntents(context: Context): List<() -> Intent> = listOf(
+        { Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")) },
+        { Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION) },
+        { appInfoIntent(context) }
+    )
 
     // Notification access for WhatsAppCallListener (WhatsApp calls ringing through). The user
     // grants it on a system Settings page; it can be revoked there at any time.

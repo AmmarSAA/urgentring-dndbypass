@@ -138,6 +138,112 @@ const MIGRATIONS: string[] = [
     ts INTEGER NOT NULL
   );
   `,
+  // v3: Family v2 (FAMILY_V2.md section 3). No plaintext number or location is stored. Numbers
+  // are HMACs under the separate directory key; inbox topics are AES-GCM sealed at rest.
+  `
+  CREATE TABLE family_identities (
+    device_id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+    number_hmac TEXT NOT NULL UNIQUE,
+    number_masked TEXT NOT NULL,
+    public_key BLOB NOT NULL UNIQUE,
+    key_id TEXT NOT NULL UNIQUE,
+    key_epoch INTEGER NOT NULL DEFAULT 1,
+    topic_iv BLOB NOT NULL,
+    topic_tag BLOB NOT NULL,
+    topic_ct BLOB NOT NULL,
+    ntfy_server TEXT NOT NULL,
+    inbox_alerts INTEGER NOT NULL DEFAULT 1,
+    verified_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE family_retired_keys (
+    key_id TEXT PRIMARY KEY,
+    retired_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE family_otps (
+    id TEXT PRIMARY KEY,
+    device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    number_hmac TEXT NOT NULL,
+    number_masked TEXT NOT NULL,
+    code_hmac TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    delivered_via TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    consumed_at INTEGER
+  );
+  CREATE INDEX family_otps_device ON family_otps(device_id, created_at);
+
+  CREATE TABLE family_otp_events (
+    subject TEXT NOT NULL,
+    ts INTEGER NOT NULL
+  );
+  CREATE INDEX family_otp_events_subject_ts ON family_otp_events(subject, ts);
+
+  CREATE TABLE family_requests (
+    id TEXT PRIMARY KEY,
+    from_device TEXT NOT NULL,
+    from_key_id TEXT NOT NULL,
+    from_number_hmac TEXT NOT NULL,
+    to_device TEXT NOT NULL,
+    to_key_id TEXT NOT NULL,
+    to_number_hmac TEXT NOT NULL,
+    envelope BLOB,
+    state TEXT NOT NULL CHECK (state IN ('pending','suppressed','accepted','declined','expired','cancelled')),
+    idem_key TEXT,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    resolved_at INTEGER
+  );
+  CREATE INDEX family_requests_to ON family_requests(to_device, state);
+  CREATE INDEX family_requests_from ON family_requests(from_device, state);
+  CREATE INDEX family_requests_pair ON family_requests(from_number_hmac, to_number_hmac, state);
+
+  CREATE TABLE family_pair_cooldowns (
+    from_number_hmac TEXT NOT NULL,
+    to_number_hmac TEXT NOT NULL,
+    until INTEGER NOT NULL,
+    PRIMARY KEY (from_number_hmac, to_number_hmac)
+  );
+
+  CREATE TABLE family_blocks (
+    blocker_device TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    blocked_number_hmac TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (blocker_device, blocked_number_hmac)
+  );
+
+  CREATE TABLE family_lookup_log (
+    device_id TEXT NOT NULL,
+    target_hmac TEXT,
+    ts INTEGER NOT NULL
+  );
+  CREATE INDEX family_lookup_log_device_ts ON family_lookup_log(device_id, ts);
+
+  CREATE TABLE family_relay_log (
+    from_device TEXT NOT NULL,
+    to_device TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('loc','req','resp')),
+    ts INTEGER NOT NULL
+  );
+  CREATE INDEX family_relay_log_from_ts ON family_relay_log(from_device, ts);
+  CREATE INDEX family_relay_log_to_ts ON family_relay_log(to_device, ts);
+
+  CREATE TABLE family_idempotency (
+    device_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    response TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    PRIMARY KEY (device_id, key)
+  );
+
+  CREATE TABLE family_moved (
+    device_id TEXT PRIMARY KEY,
+    ts INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function openDb(file: string): DB {
@@ -151,9 +257,12 @@ export function openDb(file: string): DB {
   return db;
 }
 
-function migrate(db: DB): void {
+export const SCHEMA_VERSION = MIGRATIONS.length;
+
+/** Applies migrations up to `target` (default: all). Exported for the migration test. */
+export function migrate(db: DB, target = MIGRATIONS.length): void {
   const current = db.pragma('user_version', { simple: true }) as number;
-  for (let v = current; v < MIGRATIONS.length; v++) {
+  for (let v = current; v < target; v++) {
     db.transaction(() => {
       db.exec(MIGRATIONS[v]!);
       db.pragma(`user_version = ${v + 1}`);

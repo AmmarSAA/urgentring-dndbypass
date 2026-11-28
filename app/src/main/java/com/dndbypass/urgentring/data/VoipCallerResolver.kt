@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 import com.dndbypass.urgentring.screening.RuleFlags
+import com.dndbypass.urgentring.screening.VoipCandidates
 import com.dndbypass.urgentring.screening.WhatsAppCallLogic
 
 /** Everything a WhatsApp call notification says about who is calling. */
@@ -57,7 +58,49 @@ class VoipCallerResolver(private val context: Context, private val ruleDao: Call
         )
     }
 
+    /**
+     * Every number the caller resolves to, split into exact numbers and contact-name matches,
+     * for matching a missed WhatsApp call to a family number
+     * (WhatsAppMissedCallLogic.pickFamilyNumber). Same sources and rules as [resolve]: a name is
+     * looked up only when nothing exact resolved, never for a "~" push name, and needs
+     * READ_CONTACTS. Reads the contacts provider: call off the main thread.
+     */
+    fun resolveCandidates(hints: VoipCallerHints): VoipCandidates {
+        val name = WhatsAppCallLogic.cleanName(hints.title)
+        val exact = exactNumbers(hints)
+        var nameNumbers = emptyList<String>()
+        var unambiguous = false
+        if (name != null && WhatsAppCallLogic.mayMatchContactByName(hints.title, exact.isNotEmpty()) &&
+            hasContactsPermission()
+        ) {
+            val rows = runCatching {
+                queryNumbers("${ContactsContract.Data.DISPLAY_NAME_PRIMARY} = ?", arrayOf(name))
+            }.getOrDefault(emptyList())
+            unambiguous = WhatsAppCallLogic.isUnambiguous(rows.map { it.first })
+            nameNumbers = rows.map { it.second }.distinct()
+        }
+        return VoipCandidates(
+            exactNumbers = exact,
+            nameNumbers = nameNumbers,
+            nameUnambiguous = unambiguous,
+            isPushName = WhatsAppCallLogic.isPushName(hints.title)
+        )
+    }
+
     private fun candidateNumbers(hints: VoipCallerHints, name: String?): List<String> {
+        val out = exactNumbers(hints).toMutableList()
+        // Never for a "~" push name: the caller picked it, so a stranger calling as "~Mom" must
+        // not get the saved contact Mom's rule (or be silenced by another contact's exclusion).
+        if (name != null && WhatsAppCallLogic.mayMatchContactByName(hints.title, out.isNotEmpty()) &&
+            hasContactsPermission()
+        ) {
+            out += numbersForContactName(name)
+        }
+        return out.distinct()
+    }
+
+    // The WhatsApp id, a tel: or contacts URI on the call's Person, and a title that is a number.
+    private fun exactNumbers(hints: VoipCallerHints): List<String> {
         val out = mutableListOf<String>()
         (hints.personKeys + listOfNotNull(hints.shortcutId)).forEach { id ->
             WhatsAppCallLogic.numberFromJid(id)?.let { PhoneNumberNormalizer.normalize(it) }?.let(out::add)
@@ -71,13 +114,6 @@ class VoipCallerResolver(private val context: Context, private val ruleDao: Call
         }
         if (WhatsAppCallLogic.looksLikePhoneNumber(hints.title)) {
             PhoneNumberNormalizer.normalize(hints.title)?.let(out::add)
-        }
-        // Never for a "~" push name: the caller picked it, so a stranger calling as "~Mom" must
-        // not get the saved contact Mom's rule (or be silenced by another contact's exclusion).
-        if (name != null && WhatsAppCallLogic.mayMatchContactByName(hints.title, out.isNotEmpty()) &&
-            hasContactsPermission()
-        ) {
-            out += numbersForContactName(name)
         }
         return out.distinct()
     }

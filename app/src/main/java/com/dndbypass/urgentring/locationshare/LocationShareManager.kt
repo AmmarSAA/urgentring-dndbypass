@@ -34,6 +34,10 @@ import com.dndbypass.urgentring.locationshare.channel.LocationFix
 import com.dndbypass.urgentring.locationshare.channel.LocationMessageFormatter
 import com.dndbypass.urgentring.locationshare.channel.MissedCallTarget
 import com.dndbypass.urgentring.locationshare.family.FamilyPairingRepository
+import com.dndbypass.urgentring.locationshare.family.v2.FamilyDirectory
+import com.dndbypass.urgentring.locationshare.family.v2.FamilyIdentity
+import com.dndbypass.urgentring.locationshare.family.v2.FamilyMembers
+import com.dndbypass.urgentring.screening.CallSource
 import com.dndbypass.urgentring.screening.MissKind
 import com.dndbypass.urgentring.screening.MissedCallDetector
 import kotlinx.coroutines.flow.first
@@ -58,6 +62,10 @@ import java.util.Locale
  * and only possible after the location disclosure was accepted) and on the caller being
  * explicitly selected there. Withheld / unknown numbers and failed caller-ID verification never
  * trigger it, and a waiting call that may have been answered never triggers an automatic send.
+ *
+ * Missed WhatsApp calls take the same path ([onMissedCall] via AutoLocationWorker) but are only
+ * detected for callers with an automatic channel (WhatsAppMissedCallHandler), and only while
+ * WhatsApp ring-through and "Also after missed WhatsApp calls" are on.
  */
 class LocationShareManager(context: Context) {
     private val context = context.applicationContext
@@ -155,7 +163,8 @@ class LocationShareManager(context: Context) {
         subscriptionId: Int?,
         kind: MissKind,
         ringMillis: Long,
-        missedAtMillis: Long
+        missedAtMillis: Long,
+        source: CallSource = CallSource.SIM
     ) {
         try {
             // The user may have switched this off, removed the caller or changed channels while
@@ -169,20 +178,56 @@ class LocationShareManager(context: Context) {
             // Family push availability depends on the pairing list; make sure it is loaded.
             FamilyPairingRepository.get(context).current()
             val selected = ChannelSetCodec.decode(contact.channels)
+            if (LocationChannelType.FAMILY_PUSH in selected) refreshFamilyDirectory(normalizedNumber)
             // Server channels depend on the plan: if the cached tier is old (or just expired and
             // may have renewed), ask the server quickly before deciding. Never holds things up long.
-            if (selected.any { it in SERVER_CHANNELS }) {
+            val fallbackSetting = settings.familyWhatsAppFallback.first()
+            val mayFallBack = fallbackSetting && LocationChannelType.FAMILY_PUSH in selected
+            if (selected.any { it in SERVER_CHANNELS } || mayFallBack) {
                 withTimeoutOrNull(TIER_REFRESH_TIMEOUT_MS) { runCatching { TierRepository.get(context).refreshIfStale() } }
             }
+            val availability = { type: LocationChannelType -> LocationChannelRegistry.availability(context, type, normalizedNumber) }
+            val hasBackgroundLocation = LocationFetcher.hasBackgroundLocationPermission(context)
+            val consentCurrent = settings.locationDisclosureAcceptedNow()
+            val noticeVisible = autoNoticesAllowed(context)
+            val delayMillis = System.currentTimeMillis() - missedAtMillis
             val plan = ChannelSelector.plan(
                 selected = selected,
                 gate = ChannelGates.current,
-                availability = { LocationChannelRegistry.availability(context, it, normalizedNumber) },
-                hasBackgroundLocation = LocationFetcher.hasBackgroundLocationPermission(context),
-                uncertainMiss = kind == MissKind.UNCERTAIN_WAITING_CALL,
-                consentCurrent = settings.locationDisclosureAcceptedNow(),
+                availability = availability,
+                hasBackgroundLocation = hasBackgroundLocation,
+                uncertainMiss = kind.uncertain,
+                consentCurrent = consentCurrent,
                 ringMillis = ringMillis,
-                autoNoticeVisible = autoNoticesAllowed(context),
+                autoNoticeVisible = noticeVisible,
+                delayMillis = delayMillis
+            )
+            // "If they don't have Urgent Ring, WhatsApp them instead": only when the directory says
+            // so (never after an in-app send failed, or for a former app user / unconfirmed key),
+            // and under the same checks as any automatic send.
+            val identityVerified = FamilyIdentity.get(context).isVerified
+            val peer = if (LocationChannelType.FAMILY_PUSH in selected) FamilyDirectory.get(context).find(normalizedNumber) else null
+            val peerKnownNotAppUser = LocationChannelType.FAMILY_PUSH in selected && FamilyMembers.knownNotAppUser(
+                qrPaired = FamilyPairingRepository.get(context).isPairedNow(normalizedNumber),
+                verified = identityVerified,
+                peer = peer
+            )
+            if (FamilyMembers.keyChangeUnconfirmed(peer) && !FamilyPairingRepository.get(context).isPairedNow(normalizedNumber)) {
+                DebugLogger.log(context, "LocationShare: not sent in the app — security key changed and not confirmed yet")
+            }
+            val earlyFallback = ChannelSelector.fallbackPlan(
+                plan = plan,
+                selected = selected,
+                accepted = emptyList(),
+                fallbackSetting = fallbackSetting,
+                peerKnownNotAppUser = peerKnownNotAppUser,
+                gate = ChannelGates.current,
+                availability = availability,
+                hasBackgroundLocation = hasBackgroundLocation,
+                uncertainMiss = kind.uncertain,
+                consentCurrent = consentCurrent,
+                ringMillis = ringMillis,
+                autoNoticeVisible = noticeVisible,
                 delayMillis = System.currentTimeMillis() - missedAtMillis
             )
             val target = MissedCallTarget(callKey, normalizedNumber, replyNumber, contact.displayName, subscriptionId)
@@ -191,28 +236,57 @@ class LocationShareManager(context: Context) {
                 DebugLogger.log(context, "LocationShare: automatic channels skipped ${plan.skipped}")
                 dispatcher.recordSkipped(target, plan.skipped)
             }
-
             var location: Location? = null
             var accepted = emptyList<LocationChannelType>()
-            if (plan.automatic.isNotEmpty()) {
+            var fallbackRan = false
+            if (plan.automatic.isNotEmpty() || earlyFallback != null) {
                 location = withTimeoutOrNull(AUTO_FIX_TIMEOUT_MS) { LocationFetcher.currentLocation(context) }
                 if (location == null) {
                     DebugLogger.log(context, "LocationShare: no location fix — automatic sends skipped, using the prompt")
                     dispatcher.recordNoLocation(target, plan)
+                    earlyFallback?.let { dispatcher.recordNoLocation(target, it) }
                 } else {
                     val fix = location.toFix()
                     val senderName = settings.locationSenderNameNow()
-                    accepted = dispatcher.dispatch(plan, target, senderName, fix, buildAutoMessage(context, senderName, fix))
+                    val message = buildAutoMessage(context, senderName, fix)
+                    accepted = dispatcher.dispatch(plan, target, senderName, fix, message)
                     DebugLogger.log(context, "LocationShare: automatic channels accepted=${accepted.map { it.storageKey }}")
+                    // A failed in-app send (outage, rate limit) never switches to WhatsApp: the
+                    // tap-to-send prompt below is used instead.
+                    val fallback = earlyFallback
+                    if (fallback != null) {
+                        fallbackRan = true
+                        DebugLogger.log(context, "LocationShare: not reachable in the Urgent Ring app — sending by WhatsApp instead")
+                        accepted = accepted + dispatcher.dispatch(fallback, target, senderName, fix, message)
+                    }
                 }
             }
 
             if (ChannelSelector.shouldPostPrompt(plan, accepted.isNotEmpty())) {
-                val automaticFailed = plan.automatic.isNotEmpty() && accepted.isEmpty()
-                postPromptIfAllowed(contact, replyNumber, location, automaticFailed)
+                val automaticFailed = (plan.automatic.isNotEmpty() || fallbackRan) && accepted.isEmpty()
+                postPromptIfAllowed(contact, replyNumber, location, automaticFailed, source)
             }
         } catch (e: Exception) {
             DebugLogger.log(context, "LocationShare ERROR ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    /**
+     * "Urgent Ring app" for a caller who isn't QR-paired: whether they are a verified Urgent Ring
+     * user comes from the directory cache (24 h), refreshed here with a short budget so the
+     * channel's availability is current. Only this one number is looked up.
+     */
+    private suspend fun refreshFamilyDirectory(normalizedNumber: String) {
+        val identity = FamilyIdentity.get(context)
+        if (!identity.isVerified || FamilyPairingRepository.get(context).isPairedNow(normalizedNumber)) return
+        val directory = FamilyDirectory.get(context)
+        withTimeoutOrNull(FAMILY_LOOKUP_TIMEOUT_MS) {
+            runCatching {
+                directory.loaded()
+                val peer = directory.peerFor(normalizedNumber)
+                // The StateFlow behind availabilityFor follows the table; wait until it has this row.
+                if (peer != null) directory.peers.first { it?.get(normalizedNumber) == peer }
+            }
         }
     }
 
@@ -263,7 +337,8 @@ class LocationShareManager(context: Context) {
         contact: LocationShareContact,
         replyNumber: String,
         location: Location?,
-        automaticFailed: Boolean
+        automaticFailed: Boolean,
+        source: CallSource = CallSource.SIM
     ) {
         val normalizedNumber = contact.normalizedNumber
         val sms = settings.locationShareSms.first()
@@ -283,7 +358,7 @@ class LocationShareManager(context: Context) {
             return
         }
 
-        val posted = postPrompt(contact, replyNumber, sms, whatsApp, location, automaticFailed)
+        val posted = postPrompt(contact, replyNumber, sms, whatsApp, location, automaticFailed, source)
         if (!posted) {
             // Give the cooldown slot back: nothing reached the user.
             dao.markSent(normalizedNumber, contact.lastSentMillis)
@@ -297,7 +372,7 @@ class LocationShareManager(context: Context) {
             val stillShowing = runCatching { notificationManager.activeNotifications.any { it.id == id } }
                 .getOrDefault(false)
             if (fix != null && stillShowing) {
-                postPrompt(contact, replyNumber, sms, whatsApp, fix, automaticFailed)
+                postPrompt(contact, replyNumber, sms, whatsApp, fix, automaticFailed, source)
                 DebugLogger.log(context, "LocationShare: location ready in prompt for $normalizedNumber")
             } else if (fix == null) {
                 DebugLogger.log(context, "LocationShare: no location fix at miss time — will look it up on tap")
@@ -311,11 +386,18 @@ class LocationShareManager(context: Context) {
         sms: Boolean,
         whatsApp: Boolean,
         location: Location?,
-        automaticFailed: Boolean
+        automaticFailed: Boolean,
+        source: CallSource
     ): Boolean {
         val id = notificationId(contact.normalizedNumber)
         val name = label(contact)
-        val primaryChannel = if (sms) ShareLocationActivity.CHANNEL_SMS else ShareLocationActivity.CHANNEL_WHATSAPP
+        val whatsAppCall = source == CallSource.WHATSAPP
+        // After a missed WhatsApp call, answering on WhatsApp comes first when it is offered.
+        val primaryChannel = when {
+            whatsAppCall && whatsApp -> ShareLocationActivity.CHANNEL_WHATSAPP
+            sms -> ShareLocationActivity.CHANNEL_SMS
+            else -> ShareLocationActivity.CHANNEL_WHATSAPP
+        }
         val primaryIntent = sharePendingIntent(id, primaryChannel, contact, replyNumber, location)
 
         val text = when {
@@ -325,7 +407,9 @@ class LocationShareManager(context: Context) {
         }
         val builder = NotificationCompat.Builder(context, PROMPT_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(context.getString(R.string.location_prompt_title, name))
+            .setContentTitle(
+                context.getString(if (whatsAppCall) R.string.location_prompt_title_whatsapp else R.string.location_prompt_title, name)
+            )
             .setContentText(context.getString(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOnlyAlertOnce(true)
@@ -405,6 +489,7 @@ class LocationShareManager(context: Context) {
         // Automatic sends wait a little longer for a fix: nobody is waiting on a screen.
         private const val AUTO_FIX_TIMEOUT_MS = 20_000L
         private const val TIER_REFRESH_TIMEOUT_MS = 5_000L
+        private const val FAMILY_LOOKUP_TIMEOUT_MS = 4_000L
         private val SERVER_CHANNELS = setOf(LocationChannelType.WHATSAPP_SERVER, LocationChannelType.TELEGRAM_SERVER)
         private const val PROMPT_CHANNEL = "location_share_prompt"
         private const val AUTO_SEND_CHANNEL = "location_auto_send"

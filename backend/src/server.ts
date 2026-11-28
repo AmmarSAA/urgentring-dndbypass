@@ -43,6 +43,8 @@ async function main(): Promise<void> {
   if (admin) await admin.listen({ host: cfg.ADMIN_HOST, port: cfg.ADMIN_PORT });
   else log.warn('ADMIN_TOKEN not set: admin API and pool CLI are disabled');
 
+  if (cfg.FEATURE_FAMILY_V2) void services.family.checkNtfy();
+  if (cfg.OTP_DEV_LOG) log.warn('OTP_DEV_LOG=true: verification codes are written to the log (development only)');
   await services.pool?.restore();
   await services.userLinks?.restore();
   await telegram?.start().catch((err) => log.error({ err: (err as Error).message }, 'telegram failed to start'));
@@ -52,6 +54,7 @@ async function main(): Promise<void> {
       services.send.prune();
       services.telegram.prune();
       services.pool?.prune();
+      services.family.prune();
       void services.userLinks?.enforceTier((id) => services.entitlements.tierOf(id) === 'pro');
     } catch (err) {
       log.error({ err: (err as Error).message }, 'maintenance failed');

@@ -4,6 +4,7 @@ import android.content.Context
 import com.dndbypass.urgentring.data.AppDatabase
 import com.dndbypass.urgentring.data.DebugLogger
 import com.dndbypass.urgentring.data.SettingsRepository
+import com.dndbypass.urgentring.locationshare.family.v2.FamilyInboxHandler
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
@@ -16,6 +17,8 @@ object FamilyMessageHandler {
 
     suspend fun handle(context: Context, event: NtfyEvent) {
         val app = context.applicationContext
+        // Family v2: the verified number's private inbox uses its own format (never mixed with pairings).
+        if (FamilyInboxHandler.handle(app, event)) return
         val dao = AppDatabase.get(app).familyPairingDao()
         val pairing = dao.findByTopic(event.topic) ?: return
         if (event.time > 0) dao.advanceReceived(pairing.topic, event.time)

@@ -7,7 +7,11 @@ import pino, { type Logger, type LoggerOptions } from 'pino';
 const SENSITIVE = [
   'lat', 'lng', 'latitude', 'longitude', 'accuracyM', 'to', 'phone', 'phoneNumber', 'jid', 'text',
   'token', 'purchaseToken', 'code', 'pairingCode', 'senderName', 'chatId', 'secret', 'authorization',
+  // Family v2
+  'numbers', 'number', 'envelope', 'env', 'publicKey', 'spk', 'topic', 'inbox',
 ];
+// Not redacted on purpose: `devOtp`, logged only by DevLogOtpSender, which config refuses to run
+// with NODE_ENV=production (FAMILY_V2.md section 4.2). Nothing else may use that field name.
 
 export const redactPaths = [
   'req.headers.authorization',

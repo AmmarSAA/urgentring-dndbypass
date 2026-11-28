@@ -114,6 +114,58 @@ class BackendClient(
     suspend fun deleteTelegramLink(chatId: String? = null): ApiResult<Unit> =
         authed("DELETE", "/v1/telegram/link", ApiJson.telegramUnlinkRequest(chatId)) { }
 
+    // ---- Family v2 (verified numbers, FAMILY_V2.md section 1) --------------------------------
+
+    suspend fun familyMe(): ApiResult<FamilyMe> = authed("GET", "/v1/family/me") { FamilyApiJson.parseMe(it) }
+
+    suspend fun familyVerifyStart(phoneNumber: String, locale: String?): ApiResult<FamilyVerifyStart> =
+        authed("POST", "/v1/family/verify/start", FamilyApiJson.verifyStartRequest(phoneNumber, locale)) { FamilyApiJson.parseVerifyStart(it) }
+
+    suspend fun familyVerifyConfirm(verificationId: String, code: String, publicKey: String, inboxAlerts: Boolean): ApiResult<FamilyMe> =
+        authed("POST", "/v1/family/verify/confirm", FamilyApiJson.verifyConfirmRequest(verificationId, code, publicKey, inboxAlerts)) {
+            FamilyApiJson.parseMe(it)
+        }
+
+    suspend fun familyRotateKey(publicKey: String): ApiResult<String> =
+        authed("POST", "/v1/family/key", FamilyApiJson.keyRequest(publicKey)) { FamilyApiJson.parseKey(it) }
+
+    suspend fun familyRotateInbox(): ApiResult<FamilyInbox> =
+        authed("POST", "/v1/family/inbox/rotate", "{}") { FamilyApiJson.parseInbox(it) }
+
+    /** Deletes the number, key and inbox on the server (not the device registration). */
+    suspend fun familyDelete(): ApiResult<Unit> {
+        if (!hasRegistration()) return ApiResult.Success(Unit)
+        return authed("DELETE", "/v1/family/me", reRegisterOn401 = false) { }
+    }
+
+    suspend fun familyLookup(numbers: List<String>, senderKeyId: String? = null): ApiResult<List<FamilyLookupResult>> =
+        authed("POST", "/v1/family/lookup", FamilyApiJson.lookupRequest(numbers, senderKeyId)) { FamilyApiJson.parseLookup(it) }
+
+    suspend fun familyRelay(toKeyId: String, envelope: String, idempotencyKey: String): ApiResult<String> =
+        authed("POST", "/v1/family/relay", FamilyApiJson.relayRequest(toKeyId, envelope, idempotencyKey)) { FamilyApiJson.parseRelay(it) }
+
+    suspend fun familyCreateRequest(toKeyId: String, envelope: String, idempotencyKey: String): ApiResult<FamilyRequestCreated> =
+        authed("POST", "/v1/family/requests", FamilyApiJson.relayRequest(toKeyId, envelope, idempotencyKey)) {
+            FamilyApiJson.parseRequestCreated(it)
+        }
+
+    suspend fun familyListRequests(dir: String): ApiResult<List<FamilyRequestView>> =
+        authed("GET", "/v1/family/requests?dir=" + encodePath(dir)) { FamilyApiJson.parseRequests(it) }
+
+    suspend fun familyRespondRequest(requestId: String, decision: String, envelope: String?): ApiResult<String> =
+        authed("POST", "/v1/family/requests/" + encodePath(requestId) + "/respond", FamilyApiJson.respondRequest(decision, envelope)) {
+            FamilyApiJson.parseRespond(it)
+        }
+
+    suspend fun familyCancelRequest(requestId: String): ApiResult<Unit> =
+        authed("DELETE", "/v1/family/requests/" + encodePath(requestId)) { }
+
+    suspend fun familyBlock(number: String): ApiResult<Unit> =
+        authed("POST", "/v1/family/blocks", FamilyApiJson.numberRequest(number)) { }
+
+    suspend fun familyUnblock(number: String): ApiResult<Unit> =
+        authed("DELETE", "/v1/family/blocks", FamilyApiJson.numberRequest(number)) { }
+
     // ---- Plumbing -------------------------------------------------------------------------
 
     private suspend fun <T> authed(

@@ -34,6 +34,28 @@ class FamilyListenerTest {
     }
 
     @Test
+    fun verifiedInbox_isMergedIntoItsServersGroup() {
+        val subs = FamilyListener.subscriptions(
+            listOf(pairing("b"), pairing("c", server = "https://x.example")),
+            inbox = "https://ntfy.sh" to "fam_inbox"
+        )
+        assertEquals(listOf("b", "fam_inbox"), subs["https://ntfy.sh"])
+        assertEquals(listOf("c"), subs["https://x.example"])
+        // Inbox only (verified, no QR pairings), on its own server.
+        assertEquals(
+            mapOf("https://ntfy.urgentring.example" to listOf("fam_x")),
+            FamilyListener.subscriptions(emptyList(), "https://ntfy.urgentring.example" to "fam_x")
+        )
+    }
+
+    @Test
+    fun serviceRunsForTheInboxAlone() {
+        assertTrue(FamilyListener.wantsService(emptyList(), inboxAlertsOn = true))
+        assertFalse(FamilyListener.wantsService(emptyList(), inboxAlertsOn = false))
+        assertTrue(FamilyListener.wantsService(listOf(pairing("a", receive = false)), inboxAlertsOn = true))
+    }
+
+    @Test
     fun serviceOnlyWhenSomeAlertsAreOn() {
         assertFalse(FamilyListener.wantsService(emptyList()))
         assertFalse(FamilyListener.wantsService(listOf(pairing("a", receive = false))))

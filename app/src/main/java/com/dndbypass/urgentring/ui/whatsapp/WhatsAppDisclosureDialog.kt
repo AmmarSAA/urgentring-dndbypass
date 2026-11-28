@@ -15,7 +15,8 @@ import androidx.compose.material3.Text
 /**
  * Prominent disclosure shown before the user is sent to the system Notification-access page for
  * WhatsApp calls. Notification access lets an app read every notification, so it says plainly
- * what is read, what is used, and that nothing leaves the phone. Only "Continue" proceeds; back
+ * what is read, what is used, and that nothing leaves the phone except a family location share
+ * the user set up in Location sharing. Only "Continue" proceeds; back
  * or "Not now" leaves the WhatsApp switch off and opens nothing. Policy wording: restyle only.
  */
 @Composable
@@ -32,6 +33,7 @@ fun WhatsAppDisclosureDialog(onContinue: () -> Unit, onDecline: () -> Unit) {
             R.string.whatsapp_disclosure_body_access,
             R.string.whatsapp_disclosure_body_use,
             R.string.whatsapp_disclosure_body_privacy,
+            R.string.whatsapp_disclosure_location_line,
             R.string.whatsapp_disclosure_body_revoke
         ).forEach {
             Text(

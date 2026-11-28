@@ -49,7 +49,9 @@ data class ServerFeatures(
     val waOwnLink: Boolean = true,
     /** Pro: the official WhatsApp Business (Cloud API) route. */
     val waCloud: Boolean = true,
-    val telegram: Boolean = true
+    val telegram: Boolean = true,
+    /** Family v2: verified numbers and in-app encrypted delivery (free). */
+    val familyV2: Boolean = true
 ) {
     companion object {
         val ALL_ON = ServerFeatures()
@@ -151,7 +153,16 @@ data class SendResult(
 data class SendResponse(val results: List<SendResult>)
 
 /** The body of every error response: `{ "error": { "code", "message", ... } }`. */
-data class ErrorBody(val code: String?, val message: String?, val requiredTier: Tier?, val retryAfterSec: Int?)
+data class ErrorBody(
+    val code: String?,
+    val message: String?,
+    val requiredTier: Tier?,
+    val retryAfterSec: Int?,
+    /** Family v2 `otp_invalid`: wrong codes still allowed. */
+    val attemptsLeft: Int? = null,
+    /** Family v2 `key_mismatch`: "sender" or "recipient". */
+    val which: String? = null
+)
 
 object ApiJson {
 
@@ -208,7 +219,8 @@ object ApiJson {
             waPool = flag("waPool"),
             waOwnLink = flag("waOwnLink"),
             waCloud = flag("waCloud"),
-            telegram = flag("telegram")
+            telegram = flag("telegram"),
+            familyV2 = flag("familyV2")
         )
     }
 
@@ -302,7 +314,9 @@ object ApiJson {
                 code = error.optStringOrNull("code"),
                 message = error.optStringOrNull("message"),
                 requiredTier = error.optStringOrNull("requiredTier")?.let { Tier.fromWire(it) },
-                retryAfterSec = error.optIntOrNull("retryAfterSec")
+                retryAfterSec = error.optIntOrNull("retryAfterSec"),
+                attemptsLeft = error.optIntOrNull("attemptsLeft"),
+                which = error.optStringOrNull("which")
             )
         } catch (e: JSONException) {
             null

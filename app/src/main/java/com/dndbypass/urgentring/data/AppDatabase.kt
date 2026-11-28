@@ -14,9 +14,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DebugLogEntry::class,
         LocationShareContact::class,
         LocationShareLogEntry::class,
-        FamilyPairing::class
+        FamilyPairing::class,
+        FamilyPeer::class,
+        FamilyRequest::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -26,6 +28,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun locationShareContactDao(): LocationShareContactDao
     abstract fun locationShareLogDao(): LocationShareLogDao
     abstract fun familyPairingDao(): FamilyPairingDao
+    abstract fun familyPeerDao(): FamilyPeerDao
+    abstract fun familyRequestDao(): FamilyRequestDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -105,6 +109,34 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE UNIQUE INDEX IF NOT EXISTS `index_family_pairings_peerNormalizedNumber` " +
                         "ON `family_pairings` (`peerNormalizedNumber`)"
+                )
+            }
+        }
+
+        // Family v2 (verified numbers): the directory cache with pinned keys, and add-requests.
+        // Pairings and the Location sharing list are unchanged.
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `family_peers` (" +
+                        "`normalizedNumber` TEXT NOT NULL, `status` TEXT NOT NULL, `keyId` TEXT, " +
+                        "`publicKeyB64` TEXT, `pinnedMillis` INTEGER NOT NULL, " +
+                        "`keyChangedMillis` INTEGER NOT NULL, `lastLookupMillis` INTEGER NOT NULL, " +
+                        "`trust` TEXT NOT NULL, `lastPeerSentAtMillis` INTEGER NOT NULL, " +
+                        "`recentIds` TEXT NOT NULL, PRIMARY KEY(`normalizedNumber`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_family_peers_keyId` ON `family_peers` (`keyId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `family_requests` (" +
+                        "`requestId` TEXT NOT NULL, `direction` TEXT NOT NULL, " +
+                        "`peerNormalizedNumber` TEXT NOT NULL, `peerName` TEXT, `message` TEXT, " +
+                        "`state` TEXT NOT NULL, `createdMillis` INTEGER NOT NULL, " +
+                        "`expiresMillis` INTEGER NOT NULL, `updatedMillis` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`requestId`))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_family_requests_peerNormalizedNumber_direction` " +
+                        "ON `family_requests` (`peerNormalizedNumber`, `direction`)"
                 )
             }
         }
@@ -201,7 +233,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "urgent_ring.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     // Version 1 never shipped (the first release was already v2), so it is the
                     // only version allowed to be wiped. Any other missing migration fails loudly
                     // instead of silently deleting the user's rules and contacts.

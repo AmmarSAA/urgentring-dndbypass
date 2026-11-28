@@ -309,6 +309,9 @@ class BillingManager private constructor(context: Context) {
                     tiers.clear()
                     mismatchedTokens.clear()
                     _state.update { it.copy(restoreSuggested = false, restoreBlockedUntilMillis = 0L) }
+                    // The server wipe also removed the verified number, key and inbox (Family v2):
+                    // forget them here too, with the directory cache and add-requests.
+                    runCatching { com.dndbypass.urgentring.locationshare.family.v2.FamilyVerification.wipeLocal(appContext) }
                     DebugLogger.log(appContext, "Membership: server data deleted")
                     null
                 }

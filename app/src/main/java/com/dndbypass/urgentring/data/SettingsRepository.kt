@@ -22,15 +22,20 @@ class SettingsRepository(private val context: Context) {
     private val locationShareEnabledKey = booleanPreferencesKey("location_share_enabled")
     private val locationShareSmsKey = booleanPreferencesKey("location_share_sms")
     private val locationShareWhatsAppKey = booleanPreferencesKey("location_share_whatsapp")
+    private val locationShareWhatsAppCallsKey = booleanPreferencesKey("location_share_whatsapp_calls")
     private val countWithheldCallersKey = booleanPreferencesKey("count_withheld_callers")
     private val locationDisclosureAcceptedKey = booleanPreferencesKey("location_disclosure_accepted")
     private val locationDisclosureVersionKey = intPreferencesKey("location_disclosure_version")
     private val qsTileAddedKey = booleanPreferencesKey("qs_tile_added")
     private val qsTilePromptDismissedKey = booleanPreferencesKey("qs_tile_prompt_dismissed")
     private val whatsAppCallsEnabledKey = booleanPreferencesKey("whatsapp_calls_enabled")
+    private val fullScreenAlertKey = booleanPreferencesKey("full_screen_alert")
+    private val miuiAutostartConfirmedKey = booleanPreferencesKey("miui_autostart_confirmed")
+    private val miuiPopupConfirmedKey = booleanPreferencesKey("miui_popup_confirmed")
     private val locationSenderNameKey = stringPreferencesKey("location_sender_name")
     private val familyServerKey = stringPreferencesKey("family_server_url")
     private val familyDeviceIdKey = stringPreferencesKey("family_device_id")
+    private val familyWhatsAppFallbackKey = booleanPreferencesKey("family_whatsapp_fallback")
 
     // A corrupt/unreadable preferences file falls back to defaults instead of crashing.
     private val prefs = context.dataStore.data.catch { e ->
@@ -70,6 +75,27 @@ class SettingsRepository(private val context: Context) {
         UrgentRingTileService.requestUpdate(context)
     }
 
+    // "Full-screen urgent alert" (Setup check): on by default, so an urgent call opens the call
+    // screen over whatever the user is doing. Off: only the notification (heads-up while unlocked).
+    val fullScreenAlertEnabled: Flow<Boolean> = prefs.map { it[fullScreenAlertKey] ?: true }
+
+    suspend fun setFullScreenAlertEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[fullScreenAlertKey] = enabled }
+    }
+
+    // Xiaomi switches Android can't always read (see OemCompat): the user's own "It's on".
+    val miuiAutostartConfirmed: Flow<Boolean> = prefs.map { it[miuiAutostartConfirmedKey] ?: false }
+
+    suspend fun setMiuiAutostartConfirmed(confirmed: Boolean) {
+        context.dataStore.edit { it[miuiAutostartConfirmedKey] = confirmed }
+    }
+
+    val miuiPopupConfirmed: Flow<Boolean> = prefs.map { it[miuiPopupConfirmedKey] ?: false }
+
+    suspend fun setMiuiPopupConfirmed(confirmed: Boolean) {
+        context.dataStore.edit { it[miuiPopupConfirmedKey] = confirmed }
+    }
+
     val onboardingCompleted: Flow<Boolean> = prefs.map { it[onboardingCompletedKey] ?: false }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
@@ -101,6 +127,16 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setLocationShareWhatsApp(enabled: Boolean) {
         context.dataStore.edit { it[locationShareWhatsAppKey] = enabled }
+    }
+
+    // "Also after missed WhatsApp calls": a missed WhatsApp call from a Location sharing contact
+    // with an automatic channel counts like a missed phone call. On by default, but it only does
+    // anything once location sharing (its own opt-in and disclosure) and WhatsApp ring-through
+    // (Notification access) are both on.
+    val locationShareWhatsAppCalls: Flow<Boolean> = prefs.map { it[locationShareWhatsAppCallsKey] ?: true }
+
+    suspend fun setLocationShareWhatsAppCalls(enabled: Boolean) {
+        context.dataStore.edit { it[locationShareWhatsAppCallsKey] = enabled }
     }
 
     // Withheld / private / unknown callers are never counted toward any rule unless the
@@ -175,6 +211,16 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun familyServerNow(): String = familyServer.first()
 
+    // "If they don't have Urgent Ring, send by WhatsApp instead": when "Urgent Ring app" is the
+    // only automatic way chosen for someone and they aren't a verified Urgent Ring user (or the
+    // in-app send failed), the automatic WhatsApp message is sent instead. Needs the plan that
+    // includes automatic WhatsApp (ChannelGate decides); on Free the tap-to-send prompt is used.
+    val familyWhatsAppFallback: Flow<Boolean> = prefs.map { it[familyWhatsAppFallbackKey] ?: true }
+
+    suspend fun setFamilyWhatsAppFallback(enabled: Boolean) {
+        context.dataStore.edit { it[familyWhatsAppFallbackKey] = enabled }
+    }
+
     /**
      * Random id this phone puts in its family-push messages, so it can skip its own messages on
      * a topic shared with the paired phone. Created on first use; not linked to any account.
@@ -192,9 +238,10 @@ class SettingsRepository(private val context: Context) {
     companion object {
         /**
          * Bump when the location disclosure changes materially (a new use of location), so
-         * everyone is asked again. 1 = v0.2.0 (tap-to-send only), 2 = automatic sending.
+         * everyone is asked again. 1 = v0.2.0 (tap-to-send only), 2 = automatic sending,
+         * 3 = missed WhatsApp calls can trigger it too.
          */
-        const val LOCATION_DISCLOSURE_VERSION = 2
+        const val LOCATION_DISCLOSURE_VERSION = 3
         private const val LEGACY_DISCLOSURE_VERSION = 1
 
         const val MAX_SENDER_NAME_LENGTH = 40

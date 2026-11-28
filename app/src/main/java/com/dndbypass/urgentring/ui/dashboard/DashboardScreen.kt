@@ -7,8 +7,10 @@ import android.annotation.SuppressLint
 import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.Icon as SystemIcon
 import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -59,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dndbypass.urgentring.R
+import com.dndbypass.urgentring.permissions.OemCompat
 import com.dndbypass.urgentring.permissions.PermissionsHelper
 import com.dndbypass.urgentring.tile.AddTileOutcome
 import com.dndbypass.urgentring.tile.TileLogic
@@ -115,6 +118,31 @@ fun DashboardScreen(
     val notificationAccessGranted = remember(refreshTick) { PermissionsHelper.isNotificationListenerEnabled(context) }
     val whatsAppNeedsAccess = whatsAppCallsEnabled && !notificationAccessGranted
     val whatsAppWorking = whatsAppCallsEnabled && notificationAccessGranted
+    val fullScreenAlertEnabled by viewModel.fullScreenAlertEnabled.collectAsState()
+    val whatsAppListenerStopped by viewModel.whatsAppListenerStopped.collectAsState()
+    // "Full-screen urgent alert" is on but the call screen can't open over other apps.
+    val canDrawOverlays = remember(refreshTick) { PermissionsHelper.canDrawOverlays(context) }
+    val overlayMissing = fullScreenAlertEnabled && !canDrawOverlays
+    val listenerStopped = whatsAppListenerStopped && !whatsAppNeedsAccess
+
+    // Fix for a stopped WhatsApp listener: on Xiaomi the Autostart page, elsewhere the battery
+    // optimization exemption; on return, ask for the listener again.
+    val listenerFixLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refreshTick++
+        viewModel.rebindWhatsAppListenerIfNeeded()
+    }
+    fun fixWhatsAppListener() {
+        val candidates: List<() -> Intent> = if (OemCompat.isXiaomiFamily()) {
+            OemCompat.autostartIntents(context)
+        } else {
+            listOf(
+                { PermissionsHelper.ignoreBatteryOptimizationsIntent(context) },
+                { Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) },
+                { PermissionsHelper.appInfoIntent(context) }
+            )
+        }
+        if (!listenerFixLauncher.launchFirstAvailable(*candidates.toTypedArray())) onOpenPermissions()
+    }
 
     // Notification access is sensitive: always through the disclosure first (shared with the
     // Permissions screen so neither path can skip it).
@@ -188,7 +216,9 @@ fun DashboardScreen(
         whatsAppWorking = whatsAppWorking,
         contactsGranted = contactsGranted,
         notificationsEnabled = notificationsEnabled,
-        whatsAppNeedsAccess = whatsAppNeedsAccess
+        whatsAppNeedsAccess = whatsAppNeedsAccess,
+        whatsAppListenerStopped = listenerStopped,
+        overlayMissing = overlayMissing
     )
     val heroBody = when {
         !featureEnabled -> stringResource(R.string.g1_home_body_off)
@@ -197,7 +227,9 @@ fun DashboardScreen(
         whatsAppWorking -> stringResource(R.string.dashboard_status_with_whatsapp)
         else -> stringResource(R.string.dashboard_status_ok)
     }
-    val missingCount = listOf(!roleHeld, !contactsGranted, !notificationsEnabled, whatsAppNeedsAccess).count { it }
+    val missingCount = listOf(
+        !roleHeld, !contactsGranted, !notificationsEnabled, whatsAppNeedsAccess, listenerStopped, overlayMissing
+    ).count { it }
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
@@ -226,7 +258,9 @@ fun DashboardScreen(
                     contactsGranted = contactsGranted,
                     notificationsEnabled = notificationsEnabled,
                     whatsAppNeedsAccess = whatsAppNeedsAccess,
-                    onFix = onOpenPermissions
+                    onFix = onOpenPermissions,
+                    whatsAppListenerStopped = listenerStopped,
+                    overlayMissing = overlayMissing
                 )
             }
 
@@ -351,7 +385,9 @@ fun DashboardScreen(
                         needsAccess = whatsAppNeedsAccess,
                         onToggle = ::onWhatsAppToggle,
                         // Through the disclosure again: access may have been revoked long after it was shown.
-                        onGrantAccess = requestWhatsAppAccess
+                        onGrantAccess = requestWhatsAppAccess,
+                        listenerStopped = listenerStopped,
+                        onFix = ::fixWhatsAppListener
                     )
                     ListDivider()
                     HiddenNumbersRow(

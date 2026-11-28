@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DB } from '../db.js';
 import { randomToken, safeEqual, sha256Hex } from '../crypto.js';
+import { purgeFamilyRows } from './family/store.js';
 
 export interface DeviceRow {
   id: string;
@@ -50,6 +51,7 @@ export class DeviceService {
   /** Deletes every DB row tied to the device (WhatsApp logout is done by the caller first). */
   wipe(id: string): void {
     this.db.transaction(() => {
+      purgeFamilyRows(this.db, id, this.now());
       const keys = this.db.prepare("SELECT key FROM wa_sessions WHERE device_id = ?").all(id) as { key: string }[];
       for (const k of keys) {
         this.db.prepare('DELETE FROM wa_auth WHERE session_key = ?').run(k.key);

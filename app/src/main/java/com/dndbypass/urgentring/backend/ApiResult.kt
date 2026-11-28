@@ -46,7 +46,11 @@ data class ApiError(
     val message: String? = null,
     val requiredTier: Tier? = null,
     /** From the body's `retryAfterSec` or the `Retry-After` header, when known. */
-    val retryAfterSec: Int? = null
+    val retryAfterSec: Int? = null,
+    /** Family v2 `otp_invalid`. */
+    val attemptsLeft: Int? = null,
+    /** Family v2 `key_mismatch`: "sender" or "recipient". */
+    val which: String? = null
 ) {
     /**
      * Worth retrying the same request soon (API.md: network errors and 5xx, with backoff). 503
@@ -104,7 +108,9 @@ data class ApiError(
                 code = code,
                 message = parsed?.message,
                 requiredTier = parsed?.requiredTier,
-                retryAfterSec = parsed?.retryAfterSec ?: parseRetryAfter(retryAfterHeader)
+                retryAfterSec = parsed?.retryAfterSec ?: parseRetryAfter(retryAfterHeader),
+                attemptsLeft = parsed?.attemptsLeft,
+                which = parsed?.which
             )
         }
 

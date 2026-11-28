@@ -147,6 +147,10 @@ dependencies {
     // camera on-device (no Google Play services, no network, no analytics).
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // Family v2 (verified numbers): only com.google.crypto.tink.subtle.X25519 is used, for the
+    // end-to-end-encrypted app-to-app envelope. Pure Java (works on minSdk 29, where the
+    // platform has no XDH KeyAgreement) and usable in JVM unit tests. HKDF and AES-GCM are javax.crypto.
+    implementation("com.google.crypto.tink:tink-android:1.9.0")
 
     // Basic / Pro membership subscriptions (Google Play Billing only; no other payment method).
     implementation("com.android.billingclient:billing:9.1.0")

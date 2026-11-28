@@ -21,6 +21,9 @@ import type { SessionDeps, SocketFactory } from './whatsapp/session.js';
 import { UserLinkManager } from './whatsapp/userLinks.js';
 import { WindowLimiter } from './services/windowLimiter.js';
 import { TelegramService, type TelegramSender } from './telegram/service.js';
+import { registerFamilyRoutes } from './familyRoutes.js';
+import { FamilyService, type NtfyPublisher, type OtpSender } from './services/family/index.js';
+import { HttpNtfyPublisher } from './services/family/relay.js';
 
 export interface OidcClaims {
   email?: string;
@@ -38,6 +41,10 @@ export interface AppDeps {
   telegramSender?: TelegramSender;
   verifyOidc?: (idToken: string, audience: string) => Promise<OidcClaims | null>;
   now?: () => number;
+  /** Family v2 inbox publisher; defaults to HTTP POSTs to FAMILY_NTFY_SERVER. */
+  ntfy?: NtfyPublisher;
+  /** Family v2 OTP senders; default built from OTP_SENDERS (+ dev log). */
+  otpSenders?: OtpSender[];
 }
 
 export interface Services {
@@ -52,6 +59,7 @@ export interface Services {
   cloud: CloudApiClient;
   send: SendService;
   authStore: EncryptedAuthStore;
+  family: FamilyService;
 }
 
 declare module 'fastify' {
@@ -133,7 +141,18 @@ export async function buildApp(deps: AppDeps): Promise<{ app: FastifyInstance; s
   const fetchImpl = deps.fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
   const cloud = new CloudApiClient(cfg, fetchImpl, log.child({ mod: 'cloudapi' }));
   const send = new SendService(db, cfg, limits, optout, pool, userLinks, cloud, telegram, log.child({ mod: 'send' }), now);
-  const services: Services = { crypto, devices, entitlements, limits, optout, telegram, pool, userLinks, cloud, send, authStore };
+  const family = new FamilyService({
+    cfg,
+    db,
+    log: log.child({ mod: 'family' }),
+    optout,
+    cloud,
+    pool,
+    ntfy: deps.ntfy ?? new HttpNtfyPublisher(cfg, fetchImpl, log.child({ mod: 'ntfy' })),
+    ...(deps.otpSenders ? { otpSenders: deps.otpSenders } : {}),
+    now,
+  });
+  const services: Services = { crypto, devices, entitlements, limits, optout, telegram, pool, userLinks, cloud, send, authStore, family };
 
   const app = Fastify({
     logger: { ...loggerOptions(cfg.LOG_LEVEL) },
@@ -394,6 +413,9 @@ export async function buildApp(deps: AppDeps): Promise<{ app: FastifyInstance; s
       },
     );
   });
+
+  // ---------- Family v2 ----------
+  registerFamilyRoutes(app, family, auth, parse);
 
   // ---------- Telegram ----------
   app.post('/v1/telegram/link', { preHandler: auth }, async (req) => {

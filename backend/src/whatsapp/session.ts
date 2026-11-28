@@ -4,6 +4,7 @@ import { normalizeMessageContent, type AuthenticationState } from '@whiskeysocke
 import type { DB } from '../db.js';
 import type { EncryptedAuthStore } from './authState.js';
 import { parseOptKeyword } from '../services/message.js';
+import { maskPhone } from '../errors.js';
 
 /** Mirrors Baileys' DisconnectReason (kept local so tests need no socket). */
 export const Disconnect = {
@@ -87,6 +88,11 @@ export class WaSession extends EventEmitter {
     this.status = initialStatus;
   }
 
+  /** The session key for logs: pool keys carry the full phone number ("pool:+92…"), so mask it. */
+  private get logKey(): string {
+    return this.key.replace(/\+?\d{6,}/g, (n) => maskPhone(n));
+  }
+
   get isOpen(): boolean {
     return this.status === 'open' && this.sock !== null;
   }
@@ -121,12 +127,12 @@ export class WaSession extends EventEmitter {
       if (this.creds?.registered) {
         // The phone accepted the code and the link is registered; the socket is only restarting
         // (515 / reconnect backoff). Wiping now would throw away a completed link.
-        this.deps.log.info({ session: this.key }, 'pairing window ended while reconnecting a registered link');
+        this.deps.log.info({ session: this.logKey }, 'pairing window ended while reconnecting a registered link');
         this.pairingPhone = null;
         if (this.status === 'pairing') this.setStatus('connecting');
         return;
       }
-      this.deps.log.info({ session: this.key }, 'pairing timed out');
+      this.deps.log.info({ session: this.logKey }, 'pairing timed out');
       this.stopped = true;
       this.shutdownSocket();
       this.deps.auth.wipe(this.key);
@@ -151,7 +157,7 @@ export class WaSession extends EventEmitter {
     if (this.status !== 'pairing') this.setStatus('connecting');
 
     sock.ev.on('creds.update', () => {
-      void saveCreds().catch((err) => this.deps.log.error({ session: this.key, err: (err as Error).message }, 'saveCreds failed'));
+      void saveCreds().catch((err) => this.deps.log.error({ session: this.logKey, err: (err as Error).message }, 'saveCreds failed'));
     });
 
     sock.ev.on('connection.update', (u: { connection?: string; qr?: string; lastDisconnect?: { error?: unknown } }) => {
@@ -192,17 +198,17 @@ export class WaSession extends EventEmitter {
     this.deps.db.prepare('UPDATE wa_sessions SET disconnects = disconnects + 1, connected_since = NULL, last_error = ? WHERE key = ?').run(String(code ?? 'unknown'), this.key);
     if (this.stopped) return;
     if (code === Disconnect.loggedOut) {
-      this.deps.log.warn({ session: this.key }, 'whatsapp session logged out; removed from rotation');
+      this.deps.log.warn({ session: this.logKey }, 'whatsapp session logged out; removed from rotation');
       this.cleanupTerminal('logged_out');
       return;
     }
     if (code === Disconnect.forbidden) {
-      this.deps.log.error({ session: this.key }, 'whatsapp session forbidden (likely banned); removed from rotation');
+      this.deps.log.error({ session: this.logKey }, 'whatsapp session forbidden (likely banned); removed from rotation');
       this.cleanupTerminal('banned');
       return;
     }
     if (code === Disconnect.connectionReplaced) {
-      this.deps.log.warn({ session: this.key }, 'whatsapp connection replaced by another client; not reconnecting');
+      this.deps.log.warn({ session: this.logKey }, 'whatsapp connection replaced by another client; not reconnecting');
       this.setStatus('closed');
       return;
     }
@@ -212,7 +218,7 @@ export class WaSession extends EventEmitter {
       // requestPairingCode() already persisted creds.me, so reconnecting would make Baileys send a
       // *login* for an unregistered device and the held code is dead anyway: expire instead so the
       // client/operator can start a fresh link.
-      this.deps.log.info({ session: this.key, code }, 'pairing interrupted before completion; expiring');
+      this.deps.log.info({ session: this.logKey, code }, 'pairing interrupted before completion; expiring');
       this.stopped = true;
       this.shutdownSocket();
       this.deps.auth.wipe(this.key);
@@ -297,7 +303,7 @@ export class WaSession extends EventEmitter {
         await again.sendMessage(jid, { text });
       } catch (err) {
         partial = true;
-        this.deps.log.warn({ session: this.key, err: (err as Error).message?.slice(0, 120) }, 'whatsapp text failed after location was sent');
+        this.deps.log.warn({ session: this.logKey, err: (err as Error).message?.slice(0, 120) }, 'whatsapp text failed after location was sent');
       }
     }
     this.deps.db
@@ -306,9 +312,32 @@ export class WaSession extends EventEmitter {
     return partial ? { ok: true, partial: true } : { ok: true };
   }
 
+  /**
+   * Text-only message (family number-verification codes): `onWhatsApp` check first, no location.
+   * Nothing is retried here; the caller decides.
+   */
+  async sendText(toE164: string, text: string): Promise<WaSendOutcome> {
+    const sock = this.sock;
+    if (!sock || this.status !== 'open') return { ok: false, error: 'transient' };
+    const digits = toE164.replace(/\D/g, '');
+    try {
+      const found = await sock.onWhatsApp(digits);
+      const hit = found?.find((r) => r.exists);
+      if (!hit) return { ok: false, error: 'not_on_whatsapp' };
+      await sock.sendMessage(pnJid(hit.jid) ?? `${digits}@s.whatsapp.net`, { text });
+    } catch (err) {
+      this.markFailed(err);
+      return { ok: false, error: 'transient' };
+    }
+    this.deps.db
+      .prepare('UPDATE wa_sessions SET sent_total = sent_total + 1, last_sent_at = ? WHERE key = ?')
+      .run(Date.now(), this.key);
+    return { ok: true };
+  }
+
   private markFailed(err: unknown): void {
     this.deps.db.prepare('UPDATE wa_sessions SET failed_total = failed_total + 1, last_error = ? WHERE key = ?').run('send_error', this.key);
-    this.deps.log.warn({ session: this.key, err: (err as Error).message?.slice(0, 120) }, 'whatsapp send failed');
+    this.deps.log.warn({ session: this.logKey, err: (err as Error).message?.slice(0, 120) }, 'whatsapp send failed');
   }
 
   /** Log out from WhatsApp (removes the linked device) and wipe stored auth. */

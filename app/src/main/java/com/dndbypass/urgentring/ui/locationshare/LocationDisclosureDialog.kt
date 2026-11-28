@@ -99,6 +99,7 @@ fun LocationDisclosureDialog(onContinue: () -> Unit, onDecline: () -> Unit) {
             R.string.location_disclosure_family,
             // Server channels exist only once a backend is configured for this build.
             R.string.location_disclosure_server.takeIf { serverConfigured },
+            R.string.location_disclosure_whatsapp_calls,
             R.string.location_disclosure_auto_limits,
             R.string.location_disclosure_tap,
             R.string.location_disclosure_privacy,

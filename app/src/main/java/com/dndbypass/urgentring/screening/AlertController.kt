@@ -89,6 +89,7 @@ object AlertController {
      *
      * When [userInCall] is true no max-volume alarm is played and no full-screen screen is
      * launched over the in-call UI — just a short in-call beep and a heads-up notification.
+     * [fullScreen] is the "Full-screen urgent alert" setting (see FullScreenCallNotifier).
      *
      * Returns whether the alert actually sounded (alarm-stream ring or in-call beep).
      */
@@ -98,7 +99,8 @@ object AlertController {
         rawNumber: String?,
         userInCall: Boolean,
         source: CallSource = CallSource.SIM,
-        voipKey: String? = null
+        voipKey: String? = null,
+        fullScreen: Boolean = true
     ): Boolean {
         val appContext = context.applicationContext
         val callerName = ruleDisplayName ?: ContactLookup.displayNameFor(appContext, rawNumber)
@@ -130,7 +132,7 @@ object AlertController {
                 shown = alertNotifier.showInCallNotice(callerName, rawNumber, source)
             } else {
                 audible = RingerOverrideManager.overrideForUrgentCall(appContext)
-                shown = alertNotifier.show(callerName, rawNumber, source)
+                shown = alertNotifier.show(alert, fullScreen)
             }
             DebugLogger.log(appContext, "Urgent alert #${alert.id} audible=$audible shown=$shown")
 

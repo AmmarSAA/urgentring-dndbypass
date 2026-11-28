@@ -80,6 +80,7 @@ import com.dndbypass.urgentring.data.LocationShareContact
 import com.dndbypass.urgentring.data.SettingsRepository
 import com.dndbypass.urgentring.locationshare.LocationFetcher
 import com.dndbypass.urgentring.locationshare.LocationShareManager
+import com.dndbypass.urgentring.locationshare.channel.ChannelSelector
 import com.dndbypass.urgentring.locationshare.channel.ChannelSetCodec
 import com.dndbypass.urgentring.locationshare.channel.LocationChannelType
 import com.dndbypass.urgentring.locationshare.family.PairingInvite
@@ -87,7 +88,6 @@ import com.dndbypass.urgentring.ui.common.BlockButton
 import com.dndbypass.urgentring.ui.common.BottomActionBar
 import com.dndbypass.urgentring.ui.common.CalloutCard
 import com.dndbypass.urgentring.ui.common.CardTone
-import com.dndbypass.urgentring.ui.common.EmptyState
 import com.dndbypass.urgentring.ui.common.IconTile
 import com.dndbypass.urgentring.ui.common.InitialsAvatar
 import com.dndbypass.urgentring.ui.common.ListDivider
@@ -108,15 +108,18 @@ import com.journeyapps.barcodescanner.ScanOptions
 import java.net.URI
 
 /**
- * Family push: pair with a family member's Urgent Ring by QR code. After a missed call from
- * them, this phone sends them its location automatically (encrypted, via the ntfy relay), and
- * this phone shows their location when they miss its call.
+ * Family: after a missed call from a family member, this phone sends them its location
+ * automatically, and shows theirs when they miss its call. By default through verified numbers
+ * (Family v2: app to app, end-to-end encrypted, relayed by the Urgent Ring server; or by
+ * WhatsApp when they don't use Urgent Ring), with add-requests both ways. Pairing in person by QR
+ * code (v1, ntfy relay only, no server) stays as an option further down.
  */
 @Composable
 fun FamilyScreen(
     onBack: () -> Unit,
     onOpenLocationShare: () -> Unit,
-    viewModel: FamilyViewModel = viewModel()
+    viewModel: FamilyViewModel = viewModel(),
+    v2: FamilyV2ViewModel = viewModel()
 ) {
     val step by viewModel.step.collectAsState()
     val error by viewModel.error.collectAsState()
@@ -144,7 +147,7 @@ fun FamilyScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) { PairingList(viewModel, onOpenLocationShare) }
+                ) { PairingList(viewModel, v2, onOpenLocationShare) }
                 is PairingStep.Consent -> ConsentStep(viewModel, current.role)
                 PairingStep.EnterPeer -> EnterPeerStep(viewModel, error)
                 is PairingStep.Showing -> ShowingStep(viewModel, current, error)
@@ -191,7 +194,7 @@ private fun StepBody(text: String) {
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun PairingList(viewModel: FamilyViewModel, onOpenLocationShare: () -> Unit) {
+private fun PairingList(viewModel: FamilyViewModel, v2: FamilyV2ViewModel, onOpenLocationShare: () -> Unit) {
     val context = LocalContext.current
     val pairings by viewModel.pairings.collectAsState()
     val contacts by viewModel.contacts.collectAsState()
@@ -220,7 +223,9 @@ private fun PairingList(viewModel: FamilyViewModel, onOpenLocationShare: () -> U
         )
     }
 
-    if (pairings.isNotEmpty()) {
+    val hasFamily = pairings.isNotEmpty() ||
+        contacts.any { ChannelSelector.hasAutomatic(ChannelSetCodec.decode(it.channels)) }
+    if (hasFamily) {
         val problems = buildList {
             if (!sharingOn) add(R.string.family_warn_sharing_off)
             if (!backgroundLocation) add(R.string.family_warn_background_location)
@@ -254,15 +259,18 @@ private fun PairingList(viewModel: FamilyViewModel, onOpenLocationShare: () -> U
         )
     }
 
+    // Verified numbers (the default way): your number, family list, requests.
+    FamilyV2Section(v2, pairings, onOpenLocationShare)
+
+    // QR pairing stays as an optional, in-person alternative that needs no server and no number.
     SectionLabel(stringResource(R.string.family_paired_section), count = pairings.size.takeIf { it > 0 })
     if (pairings.isEmpty()) {
-        UrCard(tone = CardTone.Low, contentPadding = PaddingValues(0.dp)) {
-            EmptyState(
-                icon = Icons.Filled.QrCode2,
-                title = stringResource(R.string.family_none_paired),
-                body = stringResource(R.string.family_how_to_pair)
-            )
-        }
+        Text(
+            stringResource(R.string.family_qr_optional_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp)
+        )
     }
     pairings.forEach { pairing ->
         PairingCard(
@@ -277,6 +285,7 @@ private fun PairingList(viewModel: FamilyViewModel, onOpenLocationShare: () -> U
     BlockButton(
         text = stringResource(R.string.family_show_code),
         icon = Icons.Filled.QrCode2,
+        tonal = true,
         onClick = { viewModel.begin(PairingRole.SHOW) }
     )
     BlockButton(
@@ -654,7 +663,7 @@ private fun DoneStep(viewModel: FamilyViewModel, done: PairingStep.Done, onOpenL
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun PeerFields(
+internal fun PeerFields(
     name: String,
     number: String,
     onName: (String) -> Unit,
@@ -724,7 +733,7 @@ private fun SenderNameField(viewModel: FamilyViewModel, helpRes: Int) {
 }
 
 @Composable
-private fun ErrorText(res: Int?) {
+internal fun ErrorText(res: Int?) {
     if (res != null) {
         Text(
             stringResource(res),

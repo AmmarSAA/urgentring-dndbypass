@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.FamilyRestroom
@@ -116,6 +117,8 @@ fun LocationShareScreen(
     val enabled by viewModel.enabled.collectAsState()
     val smsEnabled by viewModel.smsEnabled.collectAsState()
     val whatsAppEnabled by viewModel.whatsAppEnabled.collectAsState()
+    val whatsAppCallsShare by viewModel.whatsAppCallsShare.collectAsState()
+    val whatsAppRingThrough by viewModel.whatsAppRingThrough.collectAsState()
     val disclosureAccepted by viewModel.disclosureAccepted.collectAsState()
     val consentAnyVersion by viewModel.consentAnyVersion.collectAsState()
     val consentOutdated by viewModel.consentOutdated.collectAsState()
@@ -123,6 +126,10 @@ fun LocationShareScreen(
     val contacts by viewModel.contacts.collectAsState()
     // Read here so the caller cards recompose when a pairing is added or removed.
     val familyPairings by viewModel.familyPairings.collectAsState()
+    // Family v2: read here too, so "Urgent Ring app" follows the directory cache.
+    val familyVerified by viewModel.familyVerified.collectAsState()
+    val familyPeers by viewModel.familyPeers.collectAsState()
+    val familyWhatsAppFallback by viewModel.familyWhatsAppFallback.collectAsState()
     var refreshTick by remember { mutableIntStateOf(0) }
     var manualNumber by remember { mutableStateOf("") }
     var numberError by remember { mutableStateOf(false) }
@@ -456,6 +463,25 @@ fun LocationShareScreen(
                 stringResource(R.string.location_share_limits, AutoSendRateLimiter.PER_CALLER_WINDOW_MINUTES, ChannelSelector.MIN_RING_MILLIS / 1000)
             )
 
+            // Missed WhatsApp calls are noticed by the WhatsApp call listener, which only runs
+            // while WhatsApp ring-through and Notification access are both on.
+            val whatsAppListenerOn = remember(refreshTick, whatsAppRingThrough) {
+                whatsAppRingThrough && PermissionsHelper.isNotificationListenerEnabled(context)
+            }
+            SectionList {
+                SwitchListItem(
+                    headline = stringResource(R.string.location_share_whatsapp_calls_title),
+                    supporting = stringResource(
+                        if (whatsAppListenerOn) R.string.location_share_whatsapp_calls_desc
+                        else R.string.location_share_whatsapp_calls_needs_listener
+                    ),
+                    checked = whatsAppCallsShare && whatsAppListenerOn,
+                    onCheckedChange = viewModel::setWhatsAppCallsShare,
+                    enabled = whatsAppListenerOn,
+                    leading = { IconTile(icon = Icons.Filled.Call) }
+                )
+            }
+
             if (!ready || (enabled && contacts.isEmpty())) {
                 SetupChecklistCard(
                     title = stringResource(
@@ -482,11 +508,17 @@ fun LocationShareScreen(
             }
             val senderNameOk = ServerSendLogic.isValidSenderName(senderNameField ?: senderName)
             contacts.forEach { contact ->
+                val isAppUser = familyVerified && familyPeers?.get(contact.normalizedNumber)?.isAppUser == true
                 ContactCard(
                     contact = contact,
                     checks = checks,
+                    familyVerified = familyVerified || familyPairings.isNotEmpty(),
                     availability = { type ->
-                        val state = LocationChannelRegistry.availability(context, type, contact.normalizedNumber)
+                        val state = if (type == LocationChannelType.FAMILY_PUSH && isAppUser) {
+                            ChannelAvailability.Available
+                        } else {
+                            LocationChannelRegistry.availability(context, type, contact.normalizedNumber)
+                        }
                         // The server needs a valid sender name: say so on the caller instead of failing later.
                         if (type in SERVER_CHANNEL_TYPES && state == ChannelAvailability.Available && !senderNameOk) {
                             ChannelAvailability.NeedsSetup(SetupReason.SENDER_NAME)
@@ -570,15 +602,27 @@ fun LocationShareScreen(
                 ListDivider()
                 UrListItem(
                     headline = stringResource(R.string.location_share_family_open),
-                    supporting = if (familyPairings.isEmpty()) {
-                        stringResource(R.string.location_share_family_none)
-                    } else {
-                        pluralStringResource(R.plurals.location_share_family_count, familyPairings.size, familyPairings.size)
+                    supporting = when {
+                        familyVerified && familyPairings.isNotEmpty() -> stringResource(R.string.location_share_family_verified) + "\n" +
+                            pluralStringResource(R.plurals.location_share_family_count, familyPairings.size, familyPairings.size)
+                        familyVerified -> stringResource(R.string.location_share_family_verified)
+                        familyPairings.isEmpty() -> stringResource(R.string.location_share_family_none)
+                        else -> pluralStringResource(R.plurals.location_share_family_count, familyPairings.size, familyPairings.size)
                     },
                     leading = { IconTile(icon = Icons.Filled.FamilyRestroom, tone = TileTone.Primary) },
                     trailing = { ChevronTrailing() },
                     onClick = onOpenFamily
                 )
+                if (serverConfigured) {
+                    ListDivider()
+                    SwitchListItem(
+                        headline = stringResource(R.string.location_share_whatsapp_fallback_title),
+                        supporting = stringResource(R.string.location_share_whatsapp_fallback_desc),
+                        checked = familyWhatsAppFallback,
+                        onCheckedChange = viewModel::setFamilyWhatsAppFallback,
+                        leading = { IconTile(icon = Icons.AutoMirrored.Filled.Chat) }
+                    )
+                }
             }
 
             if (serverConfigured) {

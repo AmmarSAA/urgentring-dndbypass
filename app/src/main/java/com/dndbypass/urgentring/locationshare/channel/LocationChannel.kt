@@ -55,7 +55,13 @@ enum class SetupReason {
     NUMBER_FORMAT,
 
     /** Server channels: the server owner switched the route off for now ("Not available right now"). */
-    UNAVAILABLE_NOW
+    UNAVAILABLE_NOW,
+
+    /**
+     * Urgent Ring app: this family member's security key changed and the user hasn't confirmed
+     * the new one on the Family screen yet; automatic in-app sends to them are paused.
+     */
+    KEY_CHANGED
 }
 
 sealed interface SendOutcome {

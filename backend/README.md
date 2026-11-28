@@ -58,6 +58,11 @@ openssl rand -hex 32        # ADMIN_TOKEN, WA_CLOUD_VERIFY_TOKEN, TELEGRAM_WEBHO
 | `DEVICE_LIMIT_PER_HOUR/DAY`, `RECIPIENT_LIMIT_PER_HOUR`, `DEVICE_MAX_RECIPIENTS_PER_DAY`, `DEVICE_NOT_ON_WA_PER_DAY` | no | Anti-abuse limits (counted per subscription, every attempt counts) |
 | `ENTITLEMENT_MOVES_PER_DAY`, `ENTITLEMENT_MOVES_PER_30_DAYS`, `RESTORE_PREV_DEVICE_IDLE_MS` | no | Limits on moving a purchase to another install ("restore") |
 | `BILLING_VERIFY_PER_DEVICE_PER_HOUR`, `BILLING_VERIFY_PER_IP_PER_HOUR`, `WEBHOOK_REQUESTS_PER_IP_PER_MINUTE` | no | Protects the Play API quota and the webhook endpoints |
+| `FEATURE_FAMILY_V2` | no (default `true`) | Family v2: number verification, in-app encrypted delivery, add-requests (free). See "Family v2" below. |
+| `FAMILY_PEPPER` | recommended | 32 bytes base64. Keys the number directory hashes. Without it they are derived from `ENCRYPTION_KEY`. |
+| `FAMILY_NTFY_SERVER`, `FAMILY_NTFY_TOKEN` | no (default `https://ntfy.sh`) | Inbox server for in-app delivery, and the backend's write token on a self-hosted ntfy |
+| `OTP_SENDERS`, `OTP_DEV_LOG`, `OTP_*`, `WA_CLOUD_OTP_TEMPLATE_NAME`, `WA_CLOUD_OTP_TEMPLATE_LANGS` | no | Verification-code senders (`cloud,pool`), dev logging (refused in production), and code throttles |
+| `FAMILY_LOOKUP_*`, `FAMILY_RELAY_*`, `FAMILY_INBOUND_PER_HOUR`, `FAMILY_REQUEST*`, `FAMILY_MAX_PENDING_IN` | no | Discovery, relay and add-request abuse limits (FAMILY_V2.md section 9) |
 
 ## Deploy on a small VPS (Docker + Caddy)
 
@@ -184,14 +189,78 @@ docker compose exec backend npm run pool -- remove +447700900123 # logs out + wi
    **App secret** into `WA_CLOUD_APP_SECRET`. Requests are checked with `X-Hub-Signature-256`.
 7. Set `WA_CLOUD_GRAPH_VERSION` to a version that is currently supported (see the Graph API changelog).
 
+## Family v2 (verified numbers, in-app delivery)
+
+Two Urgent Ring users can reach each other by phone number instead of pairing by QR code
+(QR pairing still works and needs no server). Design: [FAMILY_V2.md](FAMILY_V2.md); client
+contract: [API.md](API.md#family-v2-verified-numbers-in-app-delivery-add-requests-free).
+
+- **Verification codes** go out from the owner's WhatsApp: first the Cloud API AUTHENTICATION
+  template `WA_CLOUD_OTP_TEMPLATE_NAME` (default `urgentring_verify`, copy-code button, must be
+  **approved by Meta** in every language listed in `WA_CLOUD_OTP_TEMPLATE_LANGS`), then a pool
+  number (fixed text, capped at `OTP_POOL_PER_DAY`, default 100). Until the template is approved
+  the pool sends every code, which carries the same ban risk as other pool messages. Numbers
+  that replied STOP never get a code. `OTP_GLOBAL_PER_DAY` (default 2000) pauses verification
+  when reached and logs an error.
+- **Local testing without a sender:** `OTP_DEV_LOG=true` writes each code to the log
+  (`"msg":"DEV OTP"`, field `devOtp`, never the number). The server refuses to start with it when
+  `NODE_ENV=production`.
+- **Keys:** set `FAMILY_PEPPER` (`openssl rand -base64 32`) and back it up with `ENCRYPTION_KEY`.
+  Rotating `ENCRYPTION_KEY` without a pepper makes every number hash and sealed inbox topic
+  unreadable, so every user has to verify again.
+- **What the server stores:** a keyed HMAC of the verified number and a masked form (country
+  code and last 3 digits), the X25519 public key, the sealed inbox topic, request metadata (30 d),
+  relay metadata (who sent to whom and when, 7 d), lookup rate-limit rows (48 h). It never sees
+  in-app locations: they are sealed on the phone. WhatsApp fallback (`POST /v1/send`) is not
+  end-to-end encrypted, as before.
+
+### Self-hosted ntfy (recommended for production)
+
+On ntfy.sh anyone who learns an inbox topic can post to it, and all relays come from one IP, so
+ntfy.sh's per-IP limits apply. Run ntfy next to the backend so that only the backend can publish:
+
+```yaml
+# docker-compose.yml (add next to the api service)
+  ntfy:
+    image: binwiederhier/ntfy:v2.11.0
+    command: serve
+    restart: unless-stopped
+    volumes: ["./ntfy:/etc/ntfy", "./ntfy-cache:/var/cache/ntfy"]
+```
+
+```yaml
+# ntfy/server.yml
+base-url: "https://ntfy.example.com"
+cache-file: "/var/cache/ntfy/cache.db"
+cache-duration: "12h"
+auth-file: "/var/cache/ntfy/auth.db"
+auth-default-access: "read-only"
+behind-proxy: true
+```
+
+```bash
+docker compose exec ntfy ntfy user add backend            # choose a password
+docker compose exec ntfy ntfy access backend 'fam_*' write-only
+docker compose exec ntfy ntfy token add backend           # -> FAMILY_NTFY_TOKEN
+```
+
+Add a Caddy site `ntfy.example.com { reverse_proxy ntfy:80 }`, then set
+`FAMILY_NTFY_SERVER=https://ntfy.example.com` and `FAMILY_NTFY_TOKEN=<token>`. With a token set,
+the server checks at startup that it can publish and logs an error if not. Changing
+`FAMILY_NTFY_SERVER` applies to new inboxes; existing users get the new server after
+`POST /v1/family/inbox/rotate` or re-verification.
+
 ## Operations
 
-- Logs are JSON from pino. They never contain coordinates, phone numbers, tokens, codes or
-  message text. Requests are logged as method, route and status, without query strings or IPs.
+- Logs are JSON from pino. They never contain coordinates, phone numbers, tokens, codes,
+  envelopes, public keys, inbox topics or message text. Requests are logged as method, route and
+  status, without query strings or IPs.
 - The shared-number health table is `npm run pool -- list`. Watch `failedTotal`,
   `disconnects`, and any number stuck in `connecting`.
 - Every 15 minutes, maintenance prunes expired codes, idempotency rows, `send_log` rows past
-  retention, and Pro sessions whose subscription lapsed more than 30 days ago.
+  retention, and Pro sessions whose subscription lapsed more than 30 days ago. It also expires
+  add-requests after 7 days and prunes the Family v2 tables (FAMILY_V2.md section 10), including
+  identities of installs idle for `FAMILY_IDLE_DAYS` (365).
 - `DELETE /v1/devices/me` keeps a Play subscription's abuse counters (send_log rows without
   device id or route, but with the keyed recipient HMAC, plus the sender-name lock) until
   `SEND_LOG_RETENTION_DAYS`, so wipe + restore cannot reset the limits. No phone number or
@@ -259,3 +328,10 @@ Be honest with yourself and with users about these.
    key). Each linked WhatsApp session costs 30–80 MB of RAM. `USER_WA_MAX_SESSIONS` caps them.
 7. **Key loss.** If `ENCRYPTION_KEY` is lost, every pool number and Pro own-number link has to
    be paired again, and the STOP blocklist is effectively reset.
+8. **Family v2 disclosures.** The Data safety form must add **Phone number** (the user's own,
+   collected for verification and contact discovery) and the privacy policy must say: the
+   server stores a keyed hash and masked form of the verified number, a public key, an inbox
+   topic and request/relay metadata; a verified user can check whether a number they already
+   know uses Urgent Ring; in-app locations are end-to-end encrypted, WhatsApp delivery is not;
+   first contact trusts the key the server hands out (the app shows "security key changed"
+   afterwards; QR pairing is the out-of-band alternative).

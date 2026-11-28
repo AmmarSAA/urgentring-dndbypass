@@ -11,14 +11,15 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
 import com.dndbypass.urgentring.data.AppCoroutineScope
 import com.dndbypass.urgentring.data.DebugLogger
+import com.dndbypass.urgentring.screening.CallSource
 import com.dndbypass.urgentring.screening.MissKind
 import kotlinx.coroutines.launch
 
 /**
- * Handles one missed call from a location-sharing contact: the location fix (up to 20 s), the
+ * Handles one missed call from a location-sharing contact (a phone call, or a WhatsApp call from
+ * a family number, see WhatsAppMissedCallHandler): the location fix (up to 20 s), the
  * automatic sends (SMS, family push, and WhatsApp / Telegram through the Urgent Ring server, each
  * with its own retries) and the tap-to-send prompt. Runs as expedited
  * work so Android keeps the process alive after the call ended (a plain coroutine in a cached
@@ -37,31 +38,47 @@ class AutoLocationWorker(context: Context, params: WorkerParameters) : Coroutine
         val subscriptionId: Int?,
         val kind: MissKind,
         val ringMillis: Long,
-        val missedAtMillis: Long
+        val missedAtMillis: Long,
+        /** Which kind of call was missed: a phone call, or a WhatsApp call from a family number. */
+        val source: CallSource = CallSource.SIM
     ) {
-        fun toData(): Data = workDataOf(
+        fun toData(): Data = Data.Builder().putAll(toValues()).build()
+
+        /** The work input as plain values (what [toData] stores); pure, for tests. */
+        fun toValues(): Map<String, Any> = mapOf(
             KEY_CALL to callKey,
             KEY_NUMBER to normalizedNumber,
             KEY_REPLY to replyNumber,
             KEY_SUB to (subscriptionId ?: NO_SUBSCRIPTION),
             KEY_KIND to kind.name,
             KEY_RING to ringMillis,
-            KEY_MISSED_AT to missedAtMillis
+            KEY_MISSED_AT to missedAtMillis,
+            KEY_SOURCE to source.name
         )
 
         companion object {
-            fun from(data: Data): Input? {
-                val callKey = data.getString(KEY_CALL) ?: return null
-                val number = data.getString(KEY_NUMBER) ?: return null
-                val kind = runCatching { MissKind.valueOf(data.getString(KEY_KIND).orEmpty()) }.getOrNull() ?: return null
+            fun from(data: Data): Input? = fromValues(data.keyValueMap)
+
+            /**
+             * Parses [toValues]' output. Work queued by an older build has no source: it was a
+             * phone call. Returns null for unusable input.
+             */
+            fun fromValues(values: Map<String, Any?>): Input? {
+                val callKey = values[KEY_CALL] as? String ?: return null
+                val number = values[KEY_NUMBER] as? String ?: return null
+                val kind = runCatching { MissKind.valueOf(values[KEY_KIND] as? String ?: "") }.getOrNull() ?: return null
+                val source = (values[KEY_SOURCE] as? String)
+                    ?.let { name -> CallSource.entries.firstOrNull { it.name == name } }
+                    ?: CallSource.SIM
                 return Input(
                     callKey = callKey,
                     normalizedNumber = number,
-                    replyNumber = data.getString(KEY_REPLY) ?: number,
-                    subscriptionId = data.getInt(KEY_SUB, NO_SUBSCRIPTION).takeIf { it != NO_SUBSCRIPTION },
+                    replyNumber = values[KEY_REPLY] as? String ?: number,
+                    subscriptionId = (values[KEY_SUB] as? Int)?.takeIf { it != NO_SUBSCRIPTION },
                     kind = kind,
-                    ringMillis = data.getLong(KEY_RING, 0L),
-                    missedAtMillis = data.getLong(KEY_MISSED_AT, 0L)
+                    ringMillis = values[KEY_RING] as? Long ?: 0L,
+                    missedAtMillis = values[KEY_MISSED_AT] as? Long ?: 0L,
+                    source = source
                 )
             }
         }
@@ -76,7 +93,8 @@ class AutoLocationWorker(context: Context, params: WorkerParameters) : Coroutine
             input.subscriptionId,
             input.kind,
             input.ringMillis,
-            input.missedAtMillis
+            input.missedAtMillis,
+            input.source
         )
         return Result.success()
     }
@@ -99,6 +117,7 @@ class AutoLocationWorker(context: Context, params: WorkerParameters) : Coroutine
         private const val KEY_KIND = "kind"
         private const val KEY_RING = "ring_millis"
         private const val KEY_MISSED_AT = "missed_at"
+        private const val KEY_SOURCE = "source"
         private const val NO_SUBSCRIPTION = Int.MIN_VALUE
         private const val WORKING_NOTIFICATION_ID = 4998
 
@@ -122,7 +141,8 @@ class AutoLocationWorker(context: Context, params: WorkerParameters) : Coroutine
                         input.subscriptionId,
                         input.kind,
                         input.ringMillis,
-                        input.missedAtMillis
+                        input.missedAtMillis,
+                        input.source
                     )
                 }
             }

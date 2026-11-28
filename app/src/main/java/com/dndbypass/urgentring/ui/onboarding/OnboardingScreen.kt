@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.MaterialTheme
@@ -161,6 +162,23 @@ private fun buildOnboardingSteps(context: Context): List<OnboardingStep> = build
             )
         )
     }
+    // "Full-screen urgent alert" is on by default; this is what lets the call screen open while
+    // another app is in front (skipped once granted).
+    add(
+        OnboardingStep(
+            title = R.string.g1_onb_overlay_title,
+            description = R.string.g1_onb_overlay_desc,
+            hint = R.string.g1_onb_overlay_hint,
+            icon = Icons.Filled.Layers,
+            importance = Importance.Required,
+            actionLabel = R.string.open_settings,
+            opensSettings = true,
+            isGranted = { PermissionsHelper.canDrawOverlays(it) },
+            launch = { settingsLauncher, _ ->
+                settingsLauncher.launchFirstAvailable(*PermissionsHelper.overlaySettingsIntents(context).toTypedArray())
+            }
+        )
+    )
     add(
         OnboardingStep(
             title = R.string.g1_onb_answer_title,

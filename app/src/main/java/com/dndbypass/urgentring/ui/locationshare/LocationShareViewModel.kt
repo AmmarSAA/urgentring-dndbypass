@@ -11,7 +11,11 @@ import com.dndbypass.urgentring.locationshare.LocationShareManager
 import com.dndbypass.urgentring.locationshare.channel.ChannelSetCodec
 import com.dndbypass.urgentring.locationshare.channel.LocationChannelType
 import com.dndbypass.urgentring.locationshare.family.FamilyPairingRepository
+import com.dndbypass.urgentring.locationshare.family.v2.FamilyDirectory
+import com.dndbypass.urgentring.locationshare.family.v2.FamilyIdentity
+import com.dndbypass.urgentring.locationshare.family.v2.IdentityState
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -25,6 +29,12 @@ class LocationShareViewModel(app: Application) : AndroidViewModel(app) {
     val smsEnabled = settings.locationShareSms
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val whatsAppEnabled = settings.locationShareWhatsApp
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    /** "Also after missed WhatsApp calls". */
+    val whatsAppCallsShare = settings.locationShareWhatsAppCalls
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    /** WhatsApp ring-through (Home): the listener that notices missed WhatsApp calls only runs while it is on. */
+    val whatsAppRingThrough = settings.whatsAppCallsEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     /** The current disclosure (covers automatic sending). */
     val disclosureAccepted = settings.locationDisclosureAccepted
@@ -42,6 +52,34 @@ class LocationShareViewModel(app: Application) : AndroidViewModel(app) {
     val familyPairings = FamilyPairingRepository.get(app).pairings
         .map { it.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Family v2: this install's number is verified (the "Urgent Ring app" channel can reach other verified users). */
+    val familyVerified = FamilyIdentity.get(app).state
+        .map { it is IdentityState.Verified }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FamilyIdentity.get(app).isVerified)
+
+    /** The directory cache: which listed numbers are verified Urgent Ring users. */
+    val familyPeers = FamilyDirectory.get(app).peers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val familyWhatsAppFallback = settings.familyWhatsAppFallback
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    init {
+        // Once verified, check (24 h cache) which people in the list use Urgent Ring. Only these
+        // numbers are looked up, never the address book.
+        viewModelScope.launch {
+            dao.observeAll().map { list -> list.map { it.normalizedNumber }.toSet() }.distinctUntilChanged().collect { numbers ->
+                if (FamilyIdentity.get(app).isVerified && numbers.isNotEmpty()) {
+                    runCatching { FamilyDirectory.get(app).lookup(numbers) }
+                }
+            }
+        }
+    }
+
+    fun setFamilyWhatsAppFallback(value: Boolean) {
+        viewModelScope.launch { settings.setFamilyWhatsAppFallback(value) }
+    }
 
     /** The screen only calls this with true once the disclosure is accepted and prerequisites are met. */
     fun setEnabled(value: Boolean) {
@@ -74,6 +112,10 @@ class LocationShareViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setWhatsAppEnabled(value: Boolean) {
         viewModelScope.launch { settings.setLocationShareWhatsApp(value) }
+    }
+
+    fun setWhatsAppCallsShare(value: Boolean) {
+        viewModelScope.launch { settings.setLocationShareWhatsAppCalls(value) }
     }
 
     fun setSenderName(value: String) {
