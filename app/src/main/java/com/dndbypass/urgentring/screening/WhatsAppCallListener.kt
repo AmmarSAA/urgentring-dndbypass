@@ -1,5 +1,6 @@
 package com.dndbypass.urgentring.screening
 
+import com.dndbypass.urgentring.BuildConfig
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Person
@@ -109,7 +110,16 @@ class WhatsAppCallListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName !in WHATSAPP_PACKAGES) return
         val facts = factsOf(sbn)
-        when (WhatsAppCallLogic.postedAction(facts, VoipCallTracker.isRinging(sbn.key))) {
+        val action = WhatsAppCallLogic.postedAction(facts, VoipCallTracker.isRinging(sbn.key))
+        if (BuildConfig.DEBUG && facts.category == WhatsAppCallLogic.CATEGORY_CALL) {
+            // Debug builds only: proves whether call notifications reach the listener at all.
+            DebugLogger.log(
+                applicationContext,
+                "WA posted pkg=${sbn.packageName} callType=${facts.callType} fsi=${facts.hasFullScreenIntent} " +
+                    "actions=${facts.actionCount} chrono=${facts.showsChronometer} -> $action"
+            )
+        }
+        when (action) {
             PostedAction.NEW_INCOMING_CALL -> {
                 VoipCallTracker.onIncomingPosted(sbn.key, intentsOf(sbn.notification))
                 // Captured now, before this call's own ringing could change the audio mode.

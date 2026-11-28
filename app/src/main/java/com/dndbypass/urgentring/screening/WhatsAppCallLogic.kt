@@ -99,18 +99,21 @@ object WhatsAppCallLogic {
      */
     fun classify(facts: CallNotificationFacts): WhatsAppCallKind {
         if (facts.packageName !in WHATSAPP_PACKAGES) return WhatsAppCallKind.NOT_A_CALL
-        // A bundle header for grouped notifications carries no call of its own.
-        if (facts.isGroupSummary) return WhatsAppCallKind.NOT_A_CALL
         // Missed-call notices use CATEGORY_MISSED_CALL / a message category, never "call".
         val isCall = facts.category == CATEGORY_CALL ||
             facts.template?.endsWith(CALL_STYLE_TEMPLATE_SUFFIX) == true
         if (!isCall) return WhatsAppCallKind.NOT_A_CALL
 
-        // CallStyle says it outright; trust it when present.
+        // CallStyle says it outright; trust it when present. This comes before the group-summary
+        // check on purpose: current WhatsApp builds post the ringing call itself as the summary of
+        // its own "call_notification_group" (flags include FLAG_GROUP_SUMMARY), seen on a Redmi
+        // 9T / Android 12 in Nov 2026. Treating that as a bare bundle header ignored every call.
         when (facts.callType) {
             CALL_TYPE_INCOMING -> return WhatsAppCallKind.INCOMING
             CALL_TYPE_ONGOING, CALL_TYPE_SCREENING -> return WhatsAppCallKind.ONGOING_OR_OUTGOING
         }
+        // Without a CallStyle type, a bundle header for grouped notifications carries no call of its own.
+        if (facts.isGroupSummary) return WhatsAppCallKind.NOT_A_CALL
 
         // No (or an unknown) call type: older WhatsApp builds. A ringing call is the only call
         // notification that launches a full-screen screen and offers two buttons (decline +

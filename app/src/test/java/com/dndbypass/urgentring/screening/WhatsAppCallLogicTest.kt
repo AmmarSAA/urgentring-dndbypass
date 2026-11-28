@@ -105,8 +105,17 @@ class WhatsAppCallLogicTest {
     }
 
     @Test
-    fun classify_groupSummary_isNotACall() {
-        assertEquals(WhatsAppCallKind.NOT_A_CALL, WhatsAppCallLogic.classify(incomingCallStyle.copy(isGroupSummary = true)))
+    fun classify_groupSummaryWithoutCallType_isNotACall() {
+        assertEquals(WhatsAppCallKind.NOT_A_CALL, WhatsAppCallLogic.classify(incomingLegacy.copy(isGroupSummary = true)))
+    }
+
+    @Test
+    fun classify_ringingCallPostedAsItsOwnGroupSummary_isIncoming() {
+        // Real WhatsApp (Redmi 9T, Android 12, Nov 2026): flags 0x2e2 include FLAG_GROUP_SUMMARY,
+        // category=call, CallStyle callType=1, full-screen intent, Decline + Answer.
+        val real = incomingCallStyle.copy(actionCount = 2, isGroupSummary = true)
+        assertEquals(WhatsAppCallKind.INCOMING, WhatsAppCallLogic.classify(real))
+        assertEquals(PostedAction.NEW_INCOMING_CALL, WhatsAppCallLogic.postedAction(real, wasRinging = false))
     }
 
     @Test
