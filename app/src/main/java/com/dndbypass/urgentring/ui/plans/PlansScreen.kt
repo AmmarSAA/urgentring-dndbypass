@@ -181,8 +181,10 @@ fun PlansScreen(
                     serverFeatures = membership.serverFeatures,
                     isCurrent = planTier == tier,
                     currentTier = tier,
+                    priceIsAmount = planTier != Tier.FREE && billing.offers[PlanCatalog.productFor(planTier)] != null,
                     priceText = when {
-                        planTier == Tier.FREE -> stringResource(R.string.plans_free_price)
+                        // The card title already says "Free"; no second "Free" line.
+                        planTier == Tier.FREE -> null
                         else -> {
                             val offer = billing.offers[PlanCatalog.productFor(planTier)]
                             when {
@@ -214,14 +216,13 @@ fun PlansScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = ::openManage, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.plans_manage)) }
-                    OutlinedButton(
-                        onClick = viewModel::restore,
-                        enabled = configured && !billing.busy,
-                        modifier = Modifier.weight(1f)
-                    ) { Text(stringResource(R.string.plans_restore)) }
-                }
+                // Stacked full-width so the labels never wrap inside the pill.
+                OutlinedButton(onClick = ::openManage, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plans_manage)) }
+                OutlinedButton(
+                    onClick = viewModel::restore,
+                    enabled = configured && !billing.busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.plans_restore)) }
             }
 
             UrCard(tone = CardTone.Low) {
@@ -321,7 +322,8 @@ private fun PlanCard(
     serverFeatures: ServerFeatures,
     isCurrent: Boolean,
     currentTier: Tier,
-    priceText: String,
+    priceText: String?,
+    priceIsAmount: Boolean,
     canBuy: Boolean,
     onBuy: () -> Unit
 ) {
@@ -353,7 +355,14 @@ private fun PlanCard(
                     )
                 }
             }
-            Text(priceText, style = MaterialTheme.typography.titleLarge, color = if (isCurrent) LocalContentColor.current else MaterialTheme.colorScheme.primary)
+            if (priceText != null) {
+                if (priceIsAmount) {
+                    Text(priceText, style = MaterialTheme.typography.titleLarge, color = if (isCurrent) LocalContentColor.current else MaterialTheme.colorScheme.primary)
+                } else {
+                    // "Loading…" / "not available" is a status note, not a price.
+                    Text(priceText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             Text(
                 if (previous == null) {
                     stringResource(R.string.plans_includes)

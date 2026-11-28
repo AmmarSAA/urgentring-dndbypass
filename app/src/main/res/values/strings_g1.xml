@@ -117,7 +117,7 @@
     <string name="g1_home_location_sub">Send your location after a missed call</string>
     <string name="g1_home_help">Help &amp; feedback</string>
     <string name="g1_home_help_sub">Questions and contact</string>
-    <string name="g1_home_support_sub">Optional donation</string>
+    <string name="g1_home_support_sub">Rate or share the app</string>
 
     <string name="g1_home_hidden_title">Count hidden numbers</string>
     <string name="g1_home_hidden_off">Not counted (recommended)</string>

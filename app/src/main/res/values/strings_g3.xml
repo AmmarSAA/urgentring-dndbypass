@@ -43,7 +43,7 @@
     <string name="g3_help_email_note">Emails go to %1$s with your app version, Android version and phone model. You see everything before sending.</string>
     <string name="g3_help_privacy_label">Privacy</string>
     <string name="g3_help_privacy">Privacy policy</string>
-    <string name="g3_help_privacy_sub">Call numbers, contacts and location stay on your phone unless you choose to send your location to someone</string>
+    <string name="g3_help_privacy_sub">What the app keeps on your phone, and what it sends when you turn on location sharing or a paid plan</string>
     <string name="g3_help_subject_feature">Urgent Ring — Feature request</string>
     <string name="g3_help_subject_feedback">Urgent Ring — Feedback</string>
     <string name="g3_help_no_email">No email app found. Contact us at %1$s</string>

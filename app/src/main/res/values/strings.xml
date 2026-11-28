@@ -18,7 +18,7 @@
 
     <!-- WhatsApp calls ring-through (Dashboard switch) -->
     <string name="whatsapp_calls_title">Ring through for WhatsApp calls</string>
-    <string name="whatsapp_calls_desc">WhatsApp and WhatsApp Business voice/video calls follow the same caller rules as phone calls and can ring through Silent/Do Not Disturb. Uses Notification access; only WhatsApp call notifications are checked, on this phone.</string>
+    <string name="whatsapp_calls_desc">WhatsApp voice and video calls follow the same caller rules. Uses notification access to spot WhatsApp calls only.</string>
     <string name="whatsapp_calls_access_missing">Notification access is off, so WhatsApp calls can\'t ring through yet.</string>
     <string name="whatsapp_calls_grant_access">Turn on Notification access</string>
     <!-- TalkBack state of the WhatsApp switch while it is on but Notification access is off -->
@@ -176,7 +176,7 @@
     <string name="location_share_withdraw">Withdraw location consent</string>
 
     <string name="location_share_callers_section">Selected callers</string>
-    <string name="location_share_no_callers">No one yet. Nobody gets your location until you add them here.</string>
+    <string name="location_share_no_callers">Nobody gets your location until you add them here.</string>
     <string name="location_share_add_from_contacts">Add from contacts</string>
     <string name="location_share_type_number">Or type a phone number</string>
     <string name="location_share_invalid_number">Enter a valid phone number</string>
@@ -228,7 +228,7 @@
     <!-- Support screen (replaces Donate; paid plans will come later through Google Play) -->
     <string name="support_title">Support Urgent Ring</string>
     <string name="support_dashboard_row">Support Urgent Ring</string>
-    <string name="support_body">Urgent Ring is free and has no ads. The best way to help is to rate it on Google Play and to tell people who might need it.</string>
+    <string name="support_body">Urgent Ring has no ads, and its core features are free. The best way to help is to rate it on Google Play and tell people who might need it.</string>
     <string name="support_rate">Rate on Google Play</string>
     <string name="support_share">Share Urgent Ring</string>
     <string name="support_share_text">Urgent Ring lets important calls ring through Silent and Do Not Disturb: %1$s</string>
@@ -404,7 +404,7 @@
     <string name="plans_delete_cancel">Cancel</string>
     <string name="plans_delete_done">Your data on Urgent Ring\'s server was deleted.</string>
     <string name="plans_cancel_info">Cancel any time in Google Play (Payments &amp; subscriptions › Subscriptions › Urgent Ring). You keep the plan until the end of the period you already paid for.</string>
-    <string name="plans_manage">Manage or cancel in Google Play</string>
+    <string name="plans_manage">Manage in Google Play</string>
     <string name="plans_restore">Restore purchases</string>
     <string name="plans_subscribe">Subscribe to %1$s</string>
     <string name="plans_switch">Switch to %1$s</string>
