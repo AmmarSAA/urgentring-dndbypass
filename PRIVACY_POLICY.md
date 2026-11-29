@@ -127,8 +127,11 @@ except that a missed WhatsApp call from a contact set only to tap-to-send does n
   camera (`CAMERA`) is used only to read the pairing QR code when you tap "Scan their
   code"; the image is processed on your phone and nothing is kept. You can switch
   sending or alerts off for each pairing, or unpair (which also tells the other phone).
-  Family alerts (by QR code or verified number), and for paid plans the Urgent Ring server,
-  are the only reasons the app uses the internet (`INTERNET`).
+  Family alerts (by QR code or verified number), automatic WhatsApp / Telegram through the
+  Urgent Ring server, and the two checks below are the only reasons the app uses the
+  internet (`INTERNET`). The app also asks the Urgent Ring server, without sending any
+  identifier, which features are switched on and whether a free promotion is running (at
+  most every few hours), and asks Google Play whether you have a subscription.
 - **If they don't use Urgent Ring** — for a family member set to "Urgent Ring app" whom the
   Urgent Ring server reports as not a verified Urgent Ring user (and who never was one on your
   phone, and isn't paired by QR code), the app can send the automatic WhatsApp message
@@ -139,14 +142,15 @@ except that a missed WhatsApp call from a contact set only to tap-to-send does n
   reached (for example a network or server problem) or their security key changed and you
   haven't confirmed it, you get the tap-to-send notification instead. A number that blocked you
   before your phone ever found it on Urgent Ring looks the same as a number that isn't on Urgent
-  Ring. On the free plan you get the tap-to-send notification instead.
+  Ring. Without Basic you get the tap-to-send notification instead.
 - **Tap-to-send** (always available as the fallback) — a notification says "Missed call
   from X — tap to send your location". Tapping it opens your own SMS app (or WhatsApp,
   if you chose that) with a message and a map link already filled in. Nothing is sent
   unless you press Send there. It is also shown when an automatic send isn't possible
   or fails.
-- **Automatic WhatsApp / Telegram** (Basic and Pro plans only, if you turn it on for a
-  contact) — sent through the Urgent Ring server; see "Optional paid plans" below.
+- **Automatic WhatsApp / Telegram** (Basic and Pro plans only, and Basic is free for
+  everyone while the app is being tested; only if you turn it on for a contact) — sent
+  through the Urgent Ring server; see "Optional paid plans" below.
 - Apart from automatic WhatsApp / Telegram, your location is never sent to us in a form we
   can read (app-to-app alerts pass through our server only end-to-end encrypted). It is not kept in any history: it is held on your
   device only until it is sent or the notification is used or dismissed. The Activity
@@ -218,11 +222,14 @@ the app works as before, and pairing in person by QR code (above) needs no numbe
 Everything above is free. The Basic and Pro subscriptions add automatic WhatsApp and
 Telegram messages, which are sent by the Urgent Ring server rather than by your phone.
 Subscriptions are bought and managed only through Google Play; we never see your payment
-details.
+details. While the app is being tested, Basic is free for everyone and nothing is sold in
+the app.
 
-- **What is sent to the Urgent Ring server, and when:** when you buy or restore a plan, a
-  random install id and the Google Play purchase token (to confirm the subscription with
-  Google). After a missed call from a contact you set to WhatsApp or Telegram: your
+- **What is sent to the Urgent Ring server, and when:** the first time you use automatic
+  WhatsApp / Telegram or verify your number, or when you buy or restore a plan, a random
+  install id; when you buy or restore a plan (or the app finds a subscription you already
+  have on Google Play), also the Google Play purchase token (to confirm the subscription
+  with Google). After a missed call from a contact you set to WhatsApp or Telegram: your
   location (coordinates, accuracy and time), your time zone, the sender name you entered
   and, for WhatsApp, that contact's phone number. Nothing is sent for anyone else.
 - **Who sends the message:** on Basic, Urgent Ring's shared WhatsApp numbers and its
