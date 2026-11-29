@@ -51,6 +51,7 @@ import com.dndbypass.urgentring.backend.ServerFeatures
 import com.dndbypass.urgentring.backend.Tier
 import com.dndbypass.urgentring.backend.WhatsAppLinkState
 import com.dndbypass.urgentring.billing.MembershipLogic
+import com.dndbypass.urgentring.billing.PlanCardMode
 import com.dndbypass.urgentring.billing.PlanCatalog
 import com.dndbypass.urgentring.billing.FeatureGate
 import com.dndbypass.urgentring.billing.PlanFeature
@@ -89,8 +90,12 @@ fun PlansScreen(
     val billing by viewModel.billingState.collectAsState()
     val membership by viewModel.membership.collectAsState()
     val configured = viewModel.configured
-    val tier = MembershipLogic.effectiveTier(membership, System.currentTimeMillis())
-    val currentProduct = PlanCatalog.productFor(tier)
+    val now = System.currentTimeMillis()
+    val tier = MembershipLogic.effectiveTier(membership, now)
+    val paidTier = MembershipLogic.paidTier(membership, now)
+    // Launch promotion ("free during testing"): no prices, no buy buttons, nothing is sold.
+    val promoActive = MembershipLogic.promoActive(membership, now)
+    val currentProduct = PlanCatalog.productFor(paidTier)
 
     LaunchedEffect(Unit) { viewModel.load() }
 
@@ -132,11 +137,13 @@ fun PlansScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                         val expires = membership.expiresAtMillis
-                        if (tier != Tier.FREE && expires != null) {
+                        if (paidTier != Tier.FREE && expires != null) {
                             Text(
                                 stringResource(R.string.plans_paid_until, DateFormat.getMediumDateFormat(context).format(Date(expires))),
                                 style = MaterialTheme.typography.bodyMedium
                             )
+                        } else if (promoActive) {
+                            Text(stringResource(R.string.plans_promo_summary), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     if (billing.busy || billing.connecting) {
@@ -164,9 +171,20 @@ fun PlansScreen(
                 )
             }
 
+            if (promoActive) {
+                CalloutCard(
+                    tone = CardTone.Secondary,
+                    icon = Icons.Filled.Info,
+                    title = null,
+                    body = stringResource(R.string.plans_promo_callout)
+                )
+            }
+
             SectionLabel(stringResource(R.string.g2_plans_section_plans))
             listOf(Tier.FREE, Tier.BASIC, Tier.PRO).forEach { planTier ->
-                val planOffer = billing.offers[PlanCatalog.productFor(planTier)]
+                val mode = MembershipLogic.planCardMode(membership, now, planTier)
+                val sold = mode == PlanCardMode.SOLD
+                val planOffer = billing.offers[PlanCatalog.productFor(planTier)]?.takeIf { sold }
                 PlanCard(
                     // Price, billing period and auto-renewal right at the Subscribe button.
                     termsText = planOffer?.let { offer ->
@@ -181,10 +199,13 @@ fun PlansScreen(
                     serverFeatures = membership.serverFeatures,
                     isCurrent = planTier == tier,
                     currentTier = tier,
-                    priceIsAmount = planTier != Tier.FREE && billing.offers[PlanCatalog.productFor(planTier)] != null,
+                    priceIsAmount = planTier != Tier.FREE && planOffer != null,
                     priceText = when {
                         // The card title already says "Free"; no second "Free" line.
                         planTier == Tier.FREE -> null
+                        mode == PlanCardMode.FREE_DURING_TESTING ->
+                            stringResource(R.string.plans_promo_included, stringResource(planNameRes(planTier)))
+                        mode == PlanCardMode.COMING_LATER -> stringResource(R.string.plans_coming_later)
                         else -> {
                             val offer = billing.offers[PlanCatalog.productFor(planTier)]
                             when {
@@ -197,8 +218,8 @@ fun PlansScreen(
                             }
                         }
                     },
-                    canBuy = configured && !billing.busy && planTier != Tier.FREE &&
-                        billing.offers[PlanCatalog.productFor(planTier)] != null,
+                    purchasable = sold,
+                    canBuy = sold && configured && !billing.busy && planTier != Tier.FREE && planOffer != null,
                     onBuy = {
                         val activity = context.findActivity()
                         val product = PlanCatalog.productFor(planTier)
@@ -207,22 +228,29 @@ fun PlansScreen(
                 )
             }
 
-            // Subscription terms: shown right with the plans, before anyone subscribes.
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
-                listOf(R.string.plans_auto_renew, R.string.plans_cancel_info, R.string.plans_switch_down_info).forEach {
-                    Text(
-                        stringResource(it),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            // Subscription terms: shown right with the plans, before anyone subscribes. While the
+            // launch promotion runs nothing is sold, so they're left out; Manage / Restore stay
+            // only for someone who already has a Play subscription (it keeps billing until cancelled).
+            val ownsSubscription = billing.ownedProducts.isNotEmpty() || membership.productId != null
+            if (!promoActive || ownsSubscription) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+                    if (!promoActive) {
+                        listOf(R.string.plans_auto_renew, R.string.plans_cancel_info, R.string.plans_switch_down_info).forEach {
+                            Text(
+                                stringResource(it),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    // Stacked full-width so the labels never wrap inside the pill.
+                    OutlinedButton(onClick = ::openManage, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plans_manage)) }
+                    OutlinedButton(
+                        onClick = viewModel::restore,
+                        enabled = configured && !billing.busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.plans_restore)) }
                 }
-                // Stacked full-width so the labels never wrap inside the pill.
-                OutlinedButton(onClick = ::openManage, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plans_manage)) }
-                OutlinedButton(
-                    onClick = viewModel::restore,
-                    enabled = configured && !billing.busy,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(stringResource(R.string.plans_restore)) }
             }
 
             UrCard(tone = CardTone.Low) {
@@ -261,6 +289,8 @@ fun PlansScreen(
                             headline = stringResource(R.string.plans_link_whatsapp),
                             supporting = when {
                                 !membership.serverFeatures.waOwnLink -> stringResource(R.string.feature_unavailable_now)
+                                // Pro isn't sold while the promotion runs: don't say "Needs Pro".
+                                !tier.includes(Tier.PRO) && promoActive -> stringResource(R.string.plans_coming_later)
                                 !tier.includes(Tier.PRO) -> stringResource(R.string.plans_needs_plan, stringResource(R.string.plan_name_pro))
                                 membership.whatsAppOwnStatus == WhatsAppLinkState.OPEN ->
                                     stringResource(R.string.plans_whatsapp_status_open, membership.whatsAppOwnMasked.orEmpty())
@@ -324,6 +354,8 @@ private fun PlanCard(
     currentTier: Tier,
     priceText: String?,
     priceIsAmount: Boolean,
+    /** False while the launch promotion runs: no Subscribe / Switch button, no terms. */
+    purchasable: Boolean,
     canBuy: Boolean,
     onBuy: () -> Unit
 ) {
@@ -382,7 +414,7 @@ private fun PlanCard(
                     Text(stringResource(planFeatureRes(feature)), style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (planTier != Tier.FREE && !isCurrent) {
+            if (planTier != Tier.FREE && !isCurrent && purchasable) {
                 val name = stringResource(planNameRes(planTier))
                 BlockButton(
                     text = if (currentTier == Tier.FREE) {

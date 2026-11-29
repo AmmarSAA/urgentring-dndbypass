@@ -408,7 +408,7 @@
     <string name="plans_card_terms">%1$s every %2$s. Renews automatically until you cancel in Google Play.</string>
     <string name="plans_card_terms_no_period">%1$s per billing period. Renews automatically until you cancel in Google Play.</string>
     <string name="plans_delete_title">Your data on Urgent Ring\'s server</string>
-    <string name="plans_delete_body">Urgent Ring\'s server keeps a little data for this install: for paid plans the plan link, connected Telegram chats, a linked WhatsApp session and a 30-day send history; if you verified your number, its keyed hash and masked form, your app\'s public key and inbox, and add-request records. Uninstalling the app does not remove it. Delete it here first.</string>
+    <string name="plans_delete_body">Urgent Ring\'s server keeps a little data for this install: if you use automatic WhatsApp or Telegram, the plan link, connected Telegram chats, a linked WhatsApp session and a 30-day send history; if you verified your number, its keyed hash and masked form, your app\'s public key and inbox, and add-request records. Uninstalling the app does not remove it. Delete it here first.</string>
     <string name="plans_delete_button">Delete my server data</string>
     <string name="plans_delete_confirm_title">Delete your data on Urgent Ring\'s server?</string>
     <string name="plans_delete_confirm_body">This unlinks your WhatsApp, disconnects Telegram, removes the plan link and send history, removes your verified number, its key and your family add-requests, and stops all automatic WhatsApp and Telegram messages. Your Google Play subscription is not cancelled: cancel it in Google Play if you no longer want it, or use Restore purchases later to use it again. Abuse counters tied to your Google Play subscription, with recipients\' numbers only as keyed hashes, can stay for up to 30 days.</string>
@@ -438,6 +438,11 @@
     <string name="plans_how_body">These messages are sent by Urgent Ring\'s server, not by your phone: on Basic from Urgent Ring\'s shared WhatsApp numbers and Telegram bot; on Pro from your own linked WhatsApp number if you link it, otherwise from Urgent Ring\'s official WhatsApp Business number or a shared number. To deliver a message, the missed caller\'s number, your sender name, your location and your phone\'s time zone are sent to the server, which passes the message to WhatsApp or Telegram. The server writes the text itself and doesn\'t keep your location.</string>
     <string name="plans_how_stop">Recipients see \"Reply STOP to stop these messages\". If they reply STOP, Urgent Ring never messages them again.</string>
     <string name="plans_not_configured">Paid plans aren\'t available in this version yet. Everything in Free keeps working.</string>
+    <!-- Launch promotion (server `promo`): plans are free while the app is being tested. -->
+    <string name="plans_promo_summary">Free during testing</string>
+    <string name="plans_promo_callout">Urgent Ring is free while it\'s being tested. Nothing is sold in the app right now; paid plans come later.</string>
+    <string name="plans_promo_included">Free during testing: %1$s features are included for everyone</string>
+    <string name="plans_coming_later">Coming later</string>
     <string name="plans_connections_title">Connections</string>
     <string name="plans_connect_telegram">Connect Telegram</string>
     <string name="plans_link_whatsapp">Link my WhatsApp</string>
@@ -457,6 +462,7 @@
     <string name="notice_nothing_to_restore">No Urgent Ring subscription was found on this Google account.</string>
     <string name="notice_pending">Your payment is pending. The plan starts as soon as Google Play confirms it.</string>
     <string name="notice_not_configured">The Urgent Ring server isn\'t available in this version yet.</string>
+    <string name="notice_free_during_testing">Nothing can be bought right now: Urgent Ring is free while it\'s being tested.</string>
     <string name="notice_network">Couldn\'t connect. Check your internet connection and try again.</string>
     <plurals name="notice_purchase_in_use">
         <item quantity="one">This plan was used on another phone just now. Try again in about %1$d minute.</item>

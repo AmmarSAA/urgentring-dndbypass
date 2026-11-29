@@ -72,9 +72,9 @@ android {
         // Urgent Ring backend (WhatsApp / Telegram sending, plan verification; see backend/API.md).
         // Debug: the emulator's host machine by default, changeable in the hidden developer
         // settings (tap the version 7 times on the Dashboard, then "Developer settings").
-        // TODO(release): replace the placeholder with the deployed https URL before publishing a
-        // build that sells plans. While it ends in ".invalid" the app treats the server as not
-        // configured: server channels show as "coming soon" and the paywall can't start a purchase.
+        // Release: the production server (Oracle VM behind Caddy, https only; see backend/README).
+        // A URL ending in ".invalid" would make the app treat the server as not configured
+        // (server channels "coming soon", no purchases), which is how pre-server builds shipped.
         debug {
             // Installs next to the Play build on test phones instead of replacing it.
             applicationIdSuffix = ".debug"
@@ -83,7 +83,7 @@ android {
         }
         release {
             buildConfigField("boolean", "AUTO_SMS_AVAILABLE", "false")
-            buildConfigField("String", "BACKEND_BASE_URL", "\"https://api.example.invalid\"")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://ur-api.z88.tech\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

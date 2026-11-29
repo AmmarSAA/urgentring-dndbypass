@@ -5,10 +5,13 @@ import android.content.SharedPreferences
 import com.dndbypass.urgentring.BuildConfig
 import com.dndbypass.urgentring.backend.ApiResult
 import com.dndbypass.urgentring.backend.BackendClient
+import com.dndbypass.urgentring.backend.FeaturesResponse
 import com.dndbypass.urgentring.backend.MeResponse
 import com.dndbypass.urgentring.backend.OwnNumber
+import com.dndbypass.urgentring.backend.Promo
 import com.dndbypass.urgentring.backend.ServerFeatures
 import com.dndbypass.urgentring.backend.Tier
+import com.dndbypass.urgentring.backend.TierSource
 import com.dndbypass.urgentring.backend.VerifyResponse
 import com.dndbypass.urgentring.backend.WhatsAppLinkState
 import com.dndbypass.urgentring.data.DebugLogger
@@ -34,6 +37,15 @@ data class MembershipState(
     val lastRefreshMillis: Long = 0L,
     /** The server's remote feature switches, as last reported (all on until it says otherwise). */
     val serverFeatures: ServerFeatures = ServerFeatures.ALL_ON,
+    /**
+     * The server's launch promotion as last reported (GET /v1/me or /v1/features): every install
+     * gets [promoTier] for free until [promoUntilMillis] (null = open-ended). Cached so the gate
+     * stays right while the server can't be reached; free when never heard of.
+     */
+    val promoTier: Tier = Tier.FREE,
+    val promoUntilMillis: Long? = null,
+    /** When GET /v1/features last answered (installs that never registered ask only that). */
+    val featuresRefreshMillis: Long = 0L,
     /** Debug builds only: a plan forced from the developer settings, for testing local gating. */
     val debugOverride: Tier? = null
 )
@@ -46,24 +58,81 @@ object MembershipLogic {
     /**
      * The tier the app acts on. A paid tier past its expiry counts as free until the server
      * confirms a renewal (the server makes the same check, so this never unlocks anything the
-     * server wouldn't).
+     * server wouldn't). A running launch promotion raises it to the promotion's tier.
      */
     fun effectiveTier(state: MembershipState, now: Long): Tier {
         state.debugOverride?.let { return it }
+        val paid = paidTier(state, now)
+        val promo = promoTier(state, now)
+        return if (promo.rank > paid.rank) promo else paid
+    }
+
+    /** The paid plan alone (no promotion): a paid tier past its expiry counts as free. */
+    fun paidTier(state: MembershipState, now: Long): Tier {
         if (state.serverTier == Tier.FREE) return Tier.FREE
         val expires = state.expiresAtMillis ?: return state.serverTier
         return if (expires > now) state.serverTier else Tier.FREE
+    }
+
+    /** The tier the launch promotion grants at [now] (free when there is none or it has ended). */
+    fun promoTier(state: MembershipState, now: Long): Tier =
+        Promo(state.promoTier, state.promoUntilMillis).tierAt(now)
+
+    /**
+     * Whether the "free during testing" promotion is on: Basic or more for everyone. The Plans
+     * screen then shows no prices or buy buttons, and no purchase is ever started.
+     */
+    fun promoActive(state: MembershipState, now: Long): Boolean = promoTier(state, now).includes(Tier.BASIC)
+
+    /**
+     * The Plans card for [planTier]: included free by the promotion, not sold yet ("coming later"),
+     * or sold normally through Google Play. Free itself is always [PlanCardMode.SOLD] (nothing to buy).
+     */
+    fun planCardMode(state: MembershipState, now: Long, planTier: Tier): PlanCardMode = when {
+        planTier == Tier.FREE || !promoActive(state, now) -> PlanCardMode.SOLD
+        promoTier(state, now).includes(planTier) -> PlanCardMode.FREE_DURING_TESTING
+        else -> PlanCardMode.COMING_LATER
     }
 
     fun isStale(state: MembershipState, now: Long): Boolean {
         if (now - state.lastRefreshMillis !in 0..STALE_AFTER_MILLIS) return true
         // A paid tier that has just run out may well have renewed: ask.
         val expires = state.expiresAtMillis
-        return state.serverTier != Tier.FREE && expires != null && expires <= now
+        return (state.serverTier != Tier.FREE && expires != null && expires <= now) || promoJustEnded(state, now)
+    }
+
+    /** For an install that never registered: when to ask GET /v1/features again. */
+    fun featuresStale(state: MembershipState, now: Long): Boolean =
+        now - state.featuresRefreshMillis !in 0..STALE_AFTER_MILLIS || promoJustEnded(state, now)
+
+    /** A promotion with an end date that has passed may well have been extended: ask. */
+    private fun promoJustEnded(state: MembershipState, now: Long): Boolean {
+        val until = state.promoUntilMillis
+        return state.promoTier != Tier.FREE && until != null && until <= now
+    }
+
+    fun fromFeatures(previous: MembershipState, response: FeaturesResponse, now: Long): MembershipState = previous.copy(
+        serverFeatures = response.features,
+        promoTier = response.promo?.tier ?: Tier.FREE,
+        promoUntilMillis = response.promo?.untilMillis,
+        featuresRefreshMillis = now
+    )
+
+    /**
+     * The paid tier to cache from a server answer. A tier raised by the launch promotion is not a
+     * paid plan: cache free (the promotion itself is cached separately and ends on its own), so the
+     * app never keeps a promo tier as a "plan" once the promotion is over. The server only reports
+     * "promo" when the promotion is higher than the real plan, so free is safe for Basic promos;
+     * after a verify the real plan is the verified product's.
+     */
+    fun paidTierOf(tier: Tier, tierSource: String?, productId: String?, afterVerify: Boolean): Tier = when {
+        tierSource != TierSource.PROMO -> tier
+        afterVerify -> PlanCatalog.tierForProduct(productId).takeIf { it.rank < tier.rank } ?: Tier.FREE
+        else -> Tier.FREE
     }
 
     fun fromMe(previous: MembershipState, me: MeResponse, now: Long): MembershipState = previous.copy(
-        serverTier = me.tier,
+        serverTier = paidTierOf(me.tier, me.tierSource, me.productId, afterVerify = false),
         expiresAtMillis = me.tierExpiresAtMillis,
         productId = me.productId,
         subscriptionState = me.subscriptionState,
@@ -74,20 +143,43 @@ object MembershipLogic {
         whatsAppOwnStatus = me.whatsApp.ownNumber?.status ?: WhatsAppLinkState.NONE,
         whatsAppOwnMasked = me.whatsApp.ownNumber?.phoneMasked,
         lastRefreshMillis = now,
-        serverFeatures = me.features
+        serverFeatures = me.features,
+        promoTier = me.promo?.tier ?: Tier.FREE,
+        promoUntilMillis = me.promo?.untilMillis,
+        featuresRefreshMillis = now
     )
 
-    /** Forgetting the device (deleted / re-registered) forgets the plan, not the server's switches. */
-    fun cleared(previous: MembershipState): MembershipState =
-        MembershipState(debugOverride = previous.debugOverride, serverFeatures = previous.serverFeatures)
+    /**
+     * Forgetting the device (deleted / re-registered) forgets the plan, not the server's switches
+     * or its launch promotion (both are the same for every install).
+     */
+    fun cleared(previous: MembershipState): MembershipState = MembershipState(
+        debugOverride = previous.debugOverride,
+        serverFeatures = previous.serverFeatures,
+        promoTier = previous.promoTier,
+        promoUntilMillis = previous.promoUntilMillis,
+        featuresRefreshMillis = previous.featuresRefreshMillis
+    )
 
     fun fromVerify(previous: MembershipState, verify: VerifyResponse, now: Long): MembershipState = previous.copy(
-        serverTier = verify.tier,
+        serverTier = paidTierOf(verify.tier, verify.tierSource, verify.productId, afterVerify = true),
         expiresAtMillis = verify.tierExpiresAtMillis,
         productId = verify.productId,
         subscriptionState = verify.subscriptionState,
         lastRefreshMillis = now
     )
+}
+
+/** How the Plans screen shows a paid plan's card. */
+enum class PlanCardMode {
+    /** Price from Google Play and a Subscribe / Switch button. */
+    SOLD,
+
+    /** Launch promotion: included for everyone, no price, no button. */
+    FREE_DURING_TESTING,
+
+    /** Not sold yet while the promotion runs: "Coming later", no button. */
+    COMING_LATER
 }
 
 /**
@@ -109,8 +201,9 @@ class TierRepository private constructor(context: Context) {
     }
 
     /**
-     * GET /v1/me. Without a registration there's nothing on the server to ask about (no purchase
-     * was ever verified here), so free users don't contact the server at all.
+     * GET /v1/me. Without a registration there's nothing on the server to ask about this install
+     * (no purchase was ever verified, nothing linked), so this returns null without a call; use
+     * [refreshFeatures] for the server-wide switches and promotion instead.
      */
     suspend fun refresh(client: BackendClient = BackendClient.get(appContext)): ApiResult<MeResponse>? {
         if (!client.hasRegistration()) return null
@@ -120,17 +213,32 @@ class TierRepository private constructor(context: Context) {
     }
 
     /**
-     * GET /v1/features, unauthenticated, for an install that never registered (so the paywall
-     * doesn't advertise a switched-off feature). Only called from the Plans screen: free users
-     * still don't contact the server in the background, and nothing is registered.
+     * GET /v1/features, unauthenticated, for an install that never registered: which features are
+     * switched on and whether a launch promotion runs. It never registers the install and sends
+     * nothing about it. When the server can't be reached the cached switches and promotion stay.
      */
     suspend fun refreshFeatures(client: BackendClient = BackendClient.get(appContext)) {
         val result = client.features()
-        if (result is ApiResult.Success) updateAndSave { it.copy(serverFeatures = result.value) }
+        if (result is ApiResult.Success) {
+            updateAndSave { MembershipLogic.fromFeatures(it, result.value, System.currentTimeMillis()) }
+        }
     }
 
-    suspend fun refreshIfStale(): ApiResult<MeResponse>? =
-        if (MembershipLogic.isStale(_state.value, System.currentTimeMillis())) refresh() else null
+    /**
+     * Refreshes when the cache is old: GET /v1/me for a registered install, otherwise only
+     * GET /v1/features (so an unregistered install still learns about a launch promotion).
+     * Returns the /v1/me result, or null when it wasn't asked.
+     */
+    suspend fun refreshIfStale(client: BackendClient = BackendClient.get(appContext)): ApiResult<MeResponse>? {
+        val now = System.currentTimeMillis()
+        if (client.hasRegistration()) {
+            return if (MembershipLogic.isStale(_state.value, now)) refresh(client) else null
+        }
+        if (MembershipLogic.featuresStale(_state.value, now)) refreshFeatures(client)
+        return null
+    }
+
+    fun promoActive(now: Long = System.currentTimeMillis()): Boolean = MembershipLogic.promoActive(_state.value, now)
 
     fun applyMe(me: MeResponse) = updateAndSave { MembershipLogic.fromMe(it, me, System.currentTimeMillis()) }
 
@@ -178,6 +286,9 @@ class TierRepository private constructor(context: Context) {
             waCloud = prefs.getBoolean(KEY_F_WA_CLOUD, true),
             telegram = prefs.getBoolean(KEY_F_TELEGRAM, true)
         ),
+        promoTier = Tier.fromWire(prefs.getString(KEY_PROMO_TIER, null)),
+        promoUntilMillis = prefs.getLong(KEY_PROMO_UNTIL, 0L).takeIf { it > 0L },
+        featuresRefreshMillis = prefs.getLong(KEY_FEATURES_REFRESHED, 0L),
         debugOverride = if (BuildConfig.DEBUG) prefs.getString(KEY_DEBUG_OVERRIDE, null)?.let { Tier.fromWire(it) } else null
     )
 
@@ -198,6 +309,9 @@ class TierRepository private constructor(context: Context) {
             .putBoolean(KEY_F_WA_OWN_LINK, state.serverFeatures.waOwnLink)
             .putBoolean(KEY_F_WA_CLOUD, state.serverFeatures.waCloud)
             .putBoolean(KEY_F_TELEGRAM, state.serverFeatures.telegram)
+            .putString(KEY_PROMO_TIER, state.promoTier.wire)
+            .putLong(KEY_PROMO_UNTIL, state.promoUntilMillis ?: 0L)
+            .putLong(KEY_FEATURES_REFRESHED, state.featuresRefreshMillis)
             .putString(KEY_DEBUG_OVERRIDE, state.debugOverride?.wire)
             .apply()
     }
@@ -220,6 +334,9 @@ class TierRepository private constructor(context: Context) {
         private const val KEY_F_WA_OWN_LINK = "feature_wa_own_link"
         private const val KEY_F_WA_CLOUD = "feature_wa_cloud"
         private const val KEY_F_TELEGRAM = "feature_telegram"
+        private const val KEY_PROMO_TIER = "promo_tier"
+        private const val KEY_PROMO_UNTIL = "promo_until"
+        private const val KEY_FEATURES_REFRESHED = "features_refreshed_at"
 
         @Volatile
         private var instance: TierRepository? = null

@@ -86,6 +86,7 @@ fun noticeText(notice: MembershipNotice): String = when (notice.kind) {
     MembershipNotice.Kind.BILLING_UNAVAILABLE -> stringResource(R.string.notice_billing_unavailable)
     MembershipNotice.Kind.PRODUCT_UNAVAILABLE -> stringResource(R.string.notice_product_unavailable)
     MembershipNotice.Kind.ALREADY_OWNED -> stringResource(R.string.notice_already_owned)
+    MembershipNotice.Kind.FREE_DURING_TESTING -> stringResource(R.string.notice_free_during_testing)
     MembershipNotice.Kind.SERVER_ERROR -> stringResource(R.string.notice_server_error)
     MembershipNotice.Kind.GENERIC -> stringResource(R.string.notice_generic)
 }

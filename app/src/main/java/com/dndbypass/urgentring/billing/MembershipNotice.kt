@@ -34,6 +34,9 @@ data class MembershipNotice(
         BILLING_UNAVAILABLE,
         PRODUCT_UNAVAILABLE,
         ALREADY_OWNED,
+
+        /** The launch promotion is on: plans are free during testing, nothing can be bought. */
+        FREE_DURING_TESTING,
         SERVER_ERROR,
         GENERIC
     }

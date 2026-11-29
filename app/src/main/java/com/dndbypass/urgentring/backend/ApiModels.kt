@@ -58,6 +58,18 @@ data class ServerFeatures(
     }
 }
 
+/**
+ * A launch promotion (GET /v1/me and GET /v1/features `promo`): while it runs, every install gets
+ * [tier]'s features for free. Same for every device. [untilMillis] null = open-ended.
+ */
+data class Promo(val tier: Tier, val untilMillis: Long?) {
+    /** The tier the promotion grants at [now]: [tier] while it runs, else free. */
+    fun tierAt(now: Long): Tier = if (untilMillis == null || untilMillis > now) tier else Tier.FREE
+}
+
+/** GET /v1/features: the remote switches plus the launch promotion, if any. */
+data class FeaturesResponse(val features: ServerFeatures, val promo: Promo?)
+
 data class SendLimits(val perHour: Int?, val perDay: Int?, val perRecipientPerHour: Int?, val distinctRecipientsPerDay: Int?)
 
 data class MeResponse(
@@ -70,7 +82,15 @@ data class MeResponse(
     val whatsApp: WhatsAppInfo,
     val telegram: TelegramInfo,
     val limits: SendLimits?,
-    val features: ServerFeatures = ServerFeatures.ALL_ON
+    val features: ServerFeatures = ServerFeatures.ALL_ON,
+    /** Null = no promotion running (or a server from before promotions existed). */
+    val promo: Promo? = null,
+    /**
+     * Where [tier] comes from: "subscription", "promo" (raised by the launch promotion; the
+     * expiry / product fields then still describe the real subscription, if any) or "none".
+     * Null from servers that predate it.
+     */
+    val tierSource: String? = null
 )
 
 data class VerifyResponse(
@@ -78,8 +98,15 @@ data class VerifyResponse(
     val tierExpiresAtMillis: Long?,
     val productId: String?,
     val subscriptionState: String?,
-    val acknowledged: Boolean
+    val acknowledged: Boolean,
+    /** As in [MeResponse.tierSource]. */
+    val tierSource: String? = null
 )
+
+/** [MeResponse.tierSource] values. */
+object TierSource {
+    const val PROMO = "promo"
+}
 
 /** WhatsApp own-number link state (GET /v1/whatsapp/link). */
 enum class WhatsAppLinkState(val wire: String) {
@@ -204,12 +231,38 @@ object ApiJson {
             limits = limits?.let {
                 SendLimits(it.optIntOrNull("perHour"), it.optIntOrNull("perDay"), it.optIntOrNull("perRecipientPerHour"), it.optIntOrNull("distinctRecipientsPerDay"))
             },
-            features = parseFeatureFlags(json.optObject("features"))
+            features = parseFeatureFlags(json.optObject("features")),
+            promo = parsePromo(json.opt("promo")),
+            tierSource = json.optStringOrNull("tierSource")
         )
     }
 
     /** GET /v1/features: `{ "features": { ... } }`. */
     fun parseFeatures(body: String): ServerFeatures = parseFeatureFlags(JSONObject(body).optObject("features"))
+
+    /** GET /v1/features: `{ "features": { ... }, "promo": { "tier", "until" } }`. */
+    fun parseFeaturesResponse(body: String): FeaturesResponse {
+        val json = JSONObject(body)
+        return FeaturesResponse(parseFeatureFlags(json.optObject("features")), parsePromo(json.opt("promo")))
+    }
+
+    /**
+     * `promo: { "tier": "basic", "until": "<ISO instant>" | epoch millis | null }`. Lenient, and
+     * never unlocks by accident: absent, null, not an object, a free or unknown tier, or an `until`
+     * that is present but unreadable all mean "no promotion".
+     */
+    fun parsePromo(value: Any?): Promo? {
+        val json = value as? JSONObject ?: return null
+        val tier = Tier.fromWire(json.optStringOrNull("tier"))
+        if (tier == Tier.FREE) return null
+        if (!json.has("until") || json.isNull("until")) return Promo(tier, null)
+        val until = when (val raw = json.opt("until")) {
+            is Number -> raw.toLong().takeIf { it > 0L }
+            is String -> parseInstant(raw)
+            else -> null
+        } ?: return null
+        return Promo(tier, until)
+    }
 
     /** Absent object or absent / non-boolean flag = on (servers from before the switches existed). */
     private fun parseFeatureFlags(json: JSONObject?): ServerFeatures {
@@ -237,7 +290,8 @@ object ApiJson {
             tierExpiresAtMillis = parseInstant(json.optStringOrNull("tierExpiresAt")),
             productId = json.optStringOrNull("productId"),
             subscriptionState = json.optStringOrNull("subscriptionState"),
-            acknowledged = json.optBoolean("acknowledged", false)
+            acknowledged = json.optBoolean("acknowledged", false),
+            tierSource = json.optStringOrNull("tierSource")
         )
     }
 

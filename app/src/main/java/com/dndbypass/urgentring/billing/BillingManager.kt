@@ -144,6 +144,8 @@ class BillingManager private constructor(context: Context) {
      */
     suspend fun launchPurchase(activity: Activity, productId: String): MembershipNotice? {
         if (!config.isConfigured) return MembershipNotice(MembershipNotice.Kind.NOT_CONFIGURED)
+        // Launch promotion ("free during testing"): nothing is sold, whatever the UI shows.
+        if (tiers.promoActive()) return MembershipNotice(MembershipNotice.Kind.FREE_DURING_TESTING)
         val registration = when (val r = backend.ensureRegistered()) {
             is ApiResult.Success -> r.value
             is ApiResult.Failure -> return MembershipNotice.forApiError(r.error)
