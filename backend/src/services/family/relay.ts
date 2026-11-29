@@ -57,12 +57,15 @@ export class HttpNtfyPublisher implements NtfyPublisher {
 
   async publish(server: string, topic: string, body: string): Promise<boolean> {
     const headers: Record<string, string> = { 'Content-Type': 'text/plain', Cache: 'yes' };
-    if (this.cfg.FAMILY_NTFY_TOKEN) headers.Authorization = `Bearer ${this.cfg.FAMILY_NTFY_TOKEN}`;
+    // The token belongs to our own ntfy: never send it to the server of an older inbox (e.g. ntfy.sh).
+    if (this.cfg.FAMILY_NTFY_TOKEN && server === this.cfg.FAMILY_NTFY_SERVER) headers.Authorization = `Bearer ${this.cfg.FAMILY_NTFY_TOKEN}`;
     if (/^https:\/\/ntfy\.sh$/i.test(server)) headers.Firebase = 'no';
+    // Same ntfy, reached directly (e.g. over the docker network) rather than through the public URL.
+    const base = this.cfg.FAMILY_NTFY_PUBLISH_URL && server === this.cfg.FAMILY_NTFY_SERVER ? this.cfg.FAMILY_NTFY_PUBLISH_URL : server;
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt) await new Promise((r) => setTimeout(r, this.cfg.FAMILY_NTFY_RETRY_MS));
       try {
-        const res = await withTimeout(this.fetchImpl(`${server}/${topic}`, { method: 'POST', headers, body }), this.cfg.FAMILY_NTFY_TIMEOUT_MS);
+        const res = await withTimeout(this.fetchImpl(`${base}/${topic}`, { method: 'POST', headers, body }), this.cfg.FAMILY_NTFY_TIMEOUT_MS);
         if (res.ok) return true;
         this.log.warn({ status: res.status }, 'ntfy publish rejected');
         if (res.status < 500) return false;

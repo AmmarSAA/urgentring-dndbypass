@@ -43,6 +43,16 @@ const schema = z.object({
   RTDN_AUDIENCE: optStr,
   RTDN_SERVICE_ACCOUNT_EMAIL: optStr,
   RTDN_SHARED_SECRET: optStr,
+  /**
+   * Launch promo: while active, every registered device's effective tier is at least this tier
+   * (no entitlement rows are written; a higher real subscription still wins). `none` = off.
+   */
+  FREE_PROMO_TIER: z.enum(['none', 'basic', 'pro']).default('none'),
+  /**
+   * Optional end of the promo, ISO-8601. A date alone (2027-01-31) means through the end of that
+   * day UTC. Empty = no end date.
+   */
+  FREE_PROMO_UNTIL: optStr,
 
   // Telegram
   TELEGRAM_MODE: z.enum(['polling', 'webhook', 'off']).default('off'),
@@ -105,6 +115,11 @@ const schema = z.object({
   FAMILY_PEPPER: optStr,
   FAMILY_NTFY_SERVER: z.string().default('https://ntfy.sh'),
   FAMILY_NTFY_TOKEN: optStr,
+  /**
+   * Optional origin the backend POSTs to instead of FAMILY_NTFY_SERVER for inboxes on that server,
+   * e.g. http://ntfy:80 inside docker compose. Apps still get FAMILY_NTFY_SERVER.
+   */
+  FAMILY_NTFY_PUBLISH_URL: optStr,
   FAMILY_NTFY_TIMEOUT_MS: int(10_000, 100),
   FAMILY_NTFY_RETRY_MS: int(1000),
   FAMILY_LOOKUP_PER_HOUR: int(20, 1),
@@ -179,7 +194,34 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error('Invalid configuration: FAMILY_NTFY_SERVER must be an http(s) origin, e.g. https://ntfy.example.com');
   }
   c.FAMILY_NTFY_SERVER = c.FAMILY_NTFY_SERVER.replace(/\/+$/, '');
+  if (c.FAMILY_NTFY_PUBLISH_URL !== undefined) {
+    if (!/^https?:\/\/[^/\s]+$/.test(c.FAMILY_NTFY_PUBLISH_URL.replace(/\/+$/, ''))) {
+      throw new Error('Invalid configuration: FAMILY_NTFY_PUBLISH_URL must be an http(s) origin, e.g. http://ntfy:80');
+    }
+    c.FAMILY_NTFY_PUBLISH_URL = c.FAMILY_NTFY_PUBLISH_URL.replace(/\/+$/, '');
+  }
+  if (c.NODE_ENV === 'production' && !['127.0.0.1', '::1', 'localhost'].includes(c.ADMIN_HOST)) {
+    throw new Error('Invalid configuration: ADMIN_HOST must be a loopback address (127.0.0.1) with NODE_ENV=production');
+  }
+  if (c.FREE_PROMO_UNTIL !== undefined && parsePromoUntil(c.FREE_PROMO_UNTIL) === null) {
+    throw new Error('Invalid configuration: FREE_PROMO_UNTIL must be an ISO-8601 date or date-time, e.g. 2027-01-31 or 2027-01-31T23:59:59Z');
+  }
   return c;
+}
+
+/**
+ * FREE_PROMO_UNTIL as epoch ms (exclusive end), or null when unparseable. A bare date
+ * (YYYY-MM-DD) covers that whole day UTC, so the promo ends at the following midnight UTC.
+ */
+export function parsePromoUntil(v: string): number | null {
+  const s = v.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const start = Date.parse(`${s}T00:00:00Z`);
+    return Number.isFinite(start) ? start + 86_400_000 : null;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(s)) return null;
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 /** Config for tests: sensible defaults plus overrides. */

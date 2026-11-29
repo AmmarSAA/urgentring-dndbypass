@@ -1,0 +1,102 @@
+# Urgent Ring production stack. Lives in /opt/urgentring on the server (see DEPLOY.md):
+#
+#   /opt/urgentring/
+#     docker-compose.yml     <- this file
+#     .env                   <- from .env.production.example (secrets; chmod 600)
+#     ntfy/server.yml        <- from ntfy-server.yml
+#     app/                   <- the backend/ source folder (package.json, src/, deploy/ ...)
+#     data/                  <- SQLite database incl. encrypted WhatsApp sessions (owned by uid 1000)
+#     ntfy-cache/            <- ntfy message cache (12 h, owned by uid 1000)
+#     ntfy-lib/              <- ntfy users / access / tokens (auth.db, owned by uid 1000)
+#
+# Nothing here is reachable from the internet directly. The existing Caddy (hisaab-rakho
+# project) proxies to the containers over the "urgentring_edge" network (DEPLOY.md, option A);
+# the 127.0.0.1 port bindings are for curl checks on the host and for option B.
+#
+# urgentring_edge is created ONCE by hand, outside both compose projects (DEPLOY.md step 2b), so
+# `docker compose down` here never removes a network the hisaab Caddy depends on, and the hisaab
+# stack keeps starting even while this one is down. Prefer `docker compose stop` anyway.
+name: urgentring
+
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs:
+    - /tmp:size=16m,mode=1777
+  pids_limit: 200
+
+services:
+  api:
+    <<: *hardening
+    build:
+      context: ./app
+      dockerfile: deploy/Dockerfile
+    image: urgentring-api:latest
+    container_name: urgentring-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Fixed for this layout; anything else comes from .env.
+      NODE_ENV: production
+      DATA_DIR: /data
+      HOST: 0.0.0.0
+      PORT: "8080"
+      ADMIN_HOST: 127.0.0.1
+      ADMIN_PORT: "8081"
+    volumes:
+      - ./data:/data
+    ports:
+      - "127.0.0.1:18080:8080"
+    networks:
+      edge:
+        # Fixed so ntfy can exempt the backend's publishes from its per-IP rate limit.
+        ipv4_address: 172.30.77.10
+    depends_on:
+      ntfy:
+        condition: service_healthy
+    mem_limit: 320m
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  ntfy:
+    <<: *hardening
+    image: binwiederhier/ntfy:v2.11.0
+    container_name: urgentring-ntfy
+    command: serve
+    # The image has no USER and would run as root; uid 1000 owns ntfy-cache and ntfy-lib
+    # (DEPLOY.md step 2) and listens on the unprivileged port 8080 (ntfy-server.yml).
+    user: "1000:1000"
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+    volumes:
+      - ./ntfy/server.yml:/etc/ntfy/server.yml:ro
+      - ./ntfy-cache:/var/cache/ntfy
+      - ./ntfy-lib:/var/lib/ntfy
+    ports:
+      - "127.0.0.1:18081:8080"
+    networks:
+      edge:
+        ipv4_address: 172.30.77.11
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --tries=1 http://localhost:8080/v1/health -O - | grep -Eo '\"healthy\"\\s*:\\s*true' || exit 1"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    mem_limit: 64m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+
+networks:
+  edge:
+    # Created once by hand (DEPLOY.md step 2b), never by compose:
+    #   docker network create --subnet 172.30.77.0/24 --ip-range 172.30.77.128/25 urgentring_edge
+    # Dynamic addresses (e.g. Caddy when it joins) come from the upper half (ip-range), so they
+    # never collide with the fixed .10/.11 above.
+    external: true
+    name: urgentring_edge

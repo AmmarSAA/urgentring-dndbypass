@@ -77,6 +77,8 @@ Response `204`.
 {
   "deviceId": "6f1c...",
   "tier": "pro",
+  "tierSource": "subscription",
+  "promo": null,
   "tierExpiresAt": "2026-12-23T10:00:00.000Z",
   "productId": "urgentring_pro_monthly",
   "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE",
@@ -109,11 +111,23 @@ feature is `false` the app should hide or disable it and say it's not available 
 server also stops routing sends to it and `POST /v1/whatsapp/link` returns `403 feature_disabled`.
 Clients built before this field existed see no `features` key and should treat every feature as on.
 
+`tier` is what the device may use right now. `tierSource` says why: `subscription` (a Play
+purchase or an operator grant), `promo` (the launch promo below), or `none` (free).
+`tierExpiresAt`, `productId` and `subscriptionState` always describe the device's own
+subscription (all `null` when it never had one), never the promo.
+
+**Launch promo.** `promo` is `null`, or `{ "tier": "basic", "until": "2027-02-01T00:00:00.000Z" }`
+while the server runs a promo (`FREE_PROMO_TIER`, `FREE_PROMO_UNTIL`; `until` is `null` for no end
+date). While it is on, every registered device gets at least `promo.tier`: nothing is stored, a
+higher real subscription still wins, and all abuse limits apply as usual. The app should show
+"Free during testing" on the Plans screen and hide the purchase buttons while `promo` is not
+`null`. When the promo ends the tier falls back to the real subscription on the next request.
+
 ### `GET /v1/features` (no auth)
 
-`{ "features": { "waPool": true, "waOwnLink": true, "waCloud": false, "telegram": true, "familyV2": true } }`, the
-same object as in `GET /v1/me`. The paywall calls it before the install has registered, so it
-never advertises a switched-off feature. It takes no input and stores nothing.
+`{ "features": { "waPool": true, "waOwnLink": true, "waCloud": false, "telegram": true, "familyV2": true }, "promo": null }`,
+the same objects as in `GET /v1/me`. The paywall calls it before the install has registered, so it
+never advertises a switched-off feature, and can show the promo. It takes no input and stores nothing.
 
 ---
 
@@ -142,9 +156,12 @@ device and 30 per IP per hour.
 Response `200`:
 
 ```json
-{ "tier": "basic", "tierExpiresAt": "2026-12-23T10:00:00.000Z", "productId": "urgentring_basic_monthly",
+{ "tier": "basic", "tierSource": "subscription", "expiresAt": "2026-12-23T10:00:00.000Z", "productId": "urgentring_basic_monthly",
   "subscriptionState": "SUBSCRIPTION_STATE_ACTIVE", "acknowledged": true }
 ```
+
+During a launch promo the purchase itself is still checked: an inactive purchase gets
+`422 purchase_invalid` even though the device keeps its promo tier.
 
 Errors: `400 invalid_request` (unknown productId), `422 purchase_invalid` (Google doesn't know the
 token, the product doesn't match, it has expired, or it is a test purchase that isn't allowed),

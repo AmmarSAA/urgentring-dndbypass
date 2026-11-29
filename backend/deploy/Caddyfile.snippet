@@ -1,0 +1,46 @@
+# Urgent Ring: append these two site blocks to the EXISTING Caddyfile of the hisaab-rakho Caddy
+# (do not replace the hisaab sites). Caddy gets and renews both certificates automatically once
+# the DNS A records ur-api.z88.tech and ur-ntfy.z88.tech point at the server.
+#
+# Upstreams are the container names on the "urgentring_edge" docker network (DEPLOY.md, option A).
+# Option B (Caddy on the host network instead): replace
+#   urgentring-api:8080  -> 127.0.0.1:18080
+#   urgentring-ntfy:8080 -> 127.0.0.1:18081
+#
+# Access logging is deliberately not enabled for these sites: request URLs carry inbox topics and
+# webhook secrets, and client IPs are personal data.
+
+ur-api.z88.tech {
+	encode gzip
+
+	# The admin API listens on 127.0.0.1:8081 inside the api container and is never proxied.
+	# Belt and braces: anything under /admin is answered here and never reaches the backend.
+	@admin path /admin /admin/*
+	respond @admin 404
+
+	request_body {
+		max_size 1MB
+	}
+
+	reverse_proxy urgentring-api:8080
+}
+
+ur-ntfy.z88.tech {
+	# No `encode` here: compression buffers ntfy's streaming JSON responses.
+
+	# The backend publishes over the docker network (FAMILY_NTFY_PUBLISH_URL), so the public side
+	# only needs to read. ntfy's ACL (deny-all, everyone read fam_*) enforces this too.
+	@write not method GET HEAD OPTIONS
+	respond @write 405
+
+	reverse_proxy urgentring-ntfy:8080 {
+		# Stream subscriptions (/<topic>/json, /sse, /ws) are flushed immediately, never buffered.
+		flush_interval -1
+		# WebSocket upgrades are proxied automatically by Caddy v2. ntfy sends a keepalive every
+		# 45 s. Without these two lines every `caddy reload` (also for the hisaab site) keeps the
+		# old config alive until each open stream ends on its own, which costs memory on a 1 GB VM.
+		# The app reconnects by itself and catches up with ?since=, so closing streams is safe.
+		stream_close_delay 5m
+		stream_timeout 24h
+	}
+}

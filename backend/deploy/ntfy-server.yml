@@ -1,0 +1,32 @@
+# ntfy configuration for Urgent Ring Family v2 inboxes. Copy to /opt/urgentring/ntfy/server.yml.
+# Access model (FAMILY_V2.md section 8):
+#   - nobody may read or write by default (deny-all);
+#   - anonymous clients may READ topics fam_*  (the app subscribes to its own 128-bit inbox topic
+#     with no credentials: GET /<topic>/json and /<topic>/json?poll=1 - NtfyClient.kt);
+#   - only the backend's user may WRITE fam_* (it relays sealed envelopes and sys hints, and
+#     posts its startup ping to fam_ping_*). The app never publishes to its inbox.
+# The ACL entries are created once with the ntfy CLI (DEPLOY.md, step 6); they live in auth.db.
+
+base-url: "https://ur-ntfy.z88.tech"
+# Unprivileged port: the container runs as uid 1000 with all capabilities dropped.
+listen-http: ":8080"
+# Caddy sets X-Forwarded-For; the backend's direct publishes (no proxy) use the socket address.
+behind-proxy: true
+
+cache-file: "/var/cache/ntfy/cache.db"
+cache-duration: "12h"
+
+auth-file: "/var/lib/ntfy/auth.db"
+auth-default-access: "deny-all"
+
+# No web app, no sign-up or login UI, no attachments: only the JSON API the app and backend use.
+web-root: disable
+enable-signup: false
+enable-login: false
+enable-reservations: false
+
+# All relays come from the backend container (fixed address in docker-compose.yml), so exempt it
+# from the per-visitor request limit. Subscribers keep the normal per-IP limits.
+visitor-request-limit-exempt-hosts: "172.30.77.10"
+
+log-level: info

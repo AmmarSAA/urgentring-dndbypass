@@ -1,0 +1,2 @@
+# These files run on Linux: keep LF line endings even on a Windows checkout (core.autocrlf=true).
+* text=auto eol=lf

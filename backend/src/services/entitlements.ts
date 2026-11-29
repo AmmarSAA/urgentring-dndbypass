@@ -1,8 +1,8 @@
 import type { Logger } from 'pino';
-import type { Config } from '../config.js';
+import { parsePromoUntil, type Config } from '../config.js';
 import type { DB } from '../db.js';
 import { sha256Hex } from '../crypto.js';
-import { ApiError, type Tier } from '../errors.js';
+import { ApiError, tierRank, type Tier } from '../errors.js';
 import { PlayUpstreamError, type PlayApi, type SubscriptionPurchaseV2 } from '../billing/play.js';
 
 export interface EntitlementRow {
@@ -18,10 +18,20 @@ export interface EntitlementRow {
 }
 
 export interface EffectiveTier {
+  /** What the device may use: the higher of its real entitlement and an active launch promo. */
   tier: Tier;
+  /** Where `tier` comes from. expiresAt/productId/subscriptionState always describe the real entitlement. */
+  tierSource: 'none' | 'subscription' | 'promo';
   expiresAt: string | null;
   productId: string | null;
   subscriptionState: string | null;
+}
+
+/** An active launch promo (FREE_PROMO_TIER / FREE_PROMO_UNTIL), as reported to the app. */
+export interface Promo {
+  tier: Exclude<Tier, 'free'>;
+  /** ISO-8601 instant the promo ends (exclusive), or null for no end date. */
+  until: string | null;
 }
 
 const ENTITLED_STATES = new Set([
@@ -52,12 +62,36 @@ export class EntitlementService {
     return this.productTier.has(productId);
   }
 
+  /**
+   * The launch promo if it is on right now, else null. Read from the config on every call, so it
+   * ends on time without a restart. Nothing is written to the entitlements table.
+   */
+  promo(): Promo | null {
+    const tier = this.cfg.FREE_PROMO_TIER;
+    if (tier === 'none') return null;
+    const raw = this.cfg.FREE_PROMO_UNTIL;
+    if (raw === undefined) return { tier, until: null };
+    const untilMs = parsePromoUntil(raw);
+    if (untilMs === null || untilMs <= this.now()) return null;
+    return { tier, until: new Date(untilMs).toISOString() };
+  }
+
+  /** Effective tier: the real entitlement, raised to the promo tier while a promo is active. */
   get(deviceId: string): EffectiveTier {
+    const real = this.real(deviceId);
+    const promo = this.promo();
+    if (promo && tierRank[promo.tier] > tierRank[real.tier]) return { ...real, tier: promo.tier, tierSource: 'promo' };
+    return real;
+  }
+
+  /** The device's own (Play or operator-granted) entitlement, ignoring any promo. */
+  private real(deviceId: string): EffectiveTier {
     const row = this.db.prepare('SELECT * FROM entitlements WHERE device_id = ?').get(deviceId) as EntitlementRow | undefined;
-    if (!row) return { tier: 'free', expiresAt: null, productId: null, subscriptionState: null };
+    if (!row) return { tier: 'free', tierSource: 'none', expiresAt: null, productId: null, subscriptionState: null };
     const active = ENTITLED_STATES.has(row.state) && row.expiry_ms > this.now();
     return {
       tier: active ? row.tier : 'free',
+      tierSource: active ? 'subscription' : 'none',
       expiresAt: new Date(row.expiry_ms).toISOString(),
       productId: row.product_id,
       subscriptionState: row.state,
@@ -156,11 +190,11 @@ export class EntitlementService {
       this.upsert(deviceId, { ...parsed, tokenHash, acknowledged });
     })();
 
-    const eff = this.get(deviceId);
-    if (eff.tier === 'free') {
+    // Judge the purchase itself: a promo must not make an inactive subscription look valid.
+    if (this.real(deviceId).tier === 'free') {
       throw new ApiError(422, 'purchase_invalid', 'Subscription is not active', { subscriptionState: parsed.state });
     }
-    return { ...eff, acknowledged };
+    return { ...this.get(deviceId), acknowledged };
   }
 
   /**

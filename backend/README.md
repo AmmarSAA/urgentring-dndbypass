@@ -61,6 +61,8 @@ openssl rand -hex 32        # ADMIN_TOKEN, WA_CLOUD_VERIFY_TOKEN, TELEGRAM_WEBHO
 | `FEATURE_FAMILY_V2` | no (default `true`) | Family v2: number verification, in-app encrypted delivery, add-requests (free). See "Family v2" below. |
 | `FAMILY_PEPPER` | recommended | 32 bytes base64. Keys the number directory hashes. Without it they are derived from `ENCRYPTION_KEY`. |
 | `FAMILY_NTFY_SERVER`, `FAMILY_NTFY_TOKEN` | no (default `https://ntfy.sh`) | Inbox server for in-app delivery, and the backend's write token on a self-hosted ntfy |
+| `FAMILY_NTFY_PUBLISH_URL` | no | Internal origin the backend publishes to for inboxes on `FAMILY_NTFY_SERVER` (e.g. `http://urgentring-ntfy:8080`) |
+| `FREE_PROMO_TIER`, `FREE_PROMO_UNTIL` | no (default `none`) | Launch promo: every device gets at least this tier until the optional ISO date; reported as `promo` in `/v1/me` and `/v1/features` |
 | `OTP_SENDERS`, `OTP_DEV_LOG`, `OTP_*`, `WA_CLOUD_OTP_TEMPLATE_NAME`, `WA_CLOUD_OTP_TEMPLATE_LANGS` | no | Verification-code senders (`cloud,pool`), dev logging (refused in production), and code throttles |
 | `FAMILY_LOOKUP_*`, `FAMILY_RELAY_*`, `FAMILY_INBOUND_PER_HOUR`, `FAMILY_REQUEST*`, `FAMILY_MAX_PENDING_IN` | no | Discovery, relay and add-request abuse limits (FAMILY_V2.md section 9) |
 
@@ -249,6 +251,9 @@ Add a Caddy site `ntfy.example.com { reverse_proxy ntfy:80 }`, then set
 the server checks at startup that it can publish and logs an error if not. Changing
 `FAMILY_NTFY_SERVER` applies to new inboxes; existing users get the new server after
 `POST /v1/family/inbox/rotate` or re-verification.
+
+Production deployment (Oracle VM, own compose stack with api + ntfy behind an existing Caddy):
+see [`deploy/DEPLOY.md`](deploy/DEPLOY.md).
 
 ## Operations
 

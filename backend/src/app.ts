@@ -211,7 +211,8 @@ export async function buildApp(deps: AppDeps): Promise<{ app: FastifyInstance; s
   app.get('/healthz', { config: { rateLimit: false } }, async () => ({ ok: true }));
 
   // No auth: lets the paywall hide switched-off features before the install has registered.
-  app.get('/v1/features', async () => ({ features: send.features() }));
+  // `promo` (null when off) lets the app say "Free during testing" and hide purchase buttons.
+  app.get('/v1/features', async () => ({ features: send.features(), promo: entitlements.promo() }));
 
   // ---------- devices ----------
   app.post(
@@ -240,6 +241,8 @@ export async function buildApp(deps: AppDeps): Promise<{ app: FastifyInstance; s
     return {
       deviceId: id,
       tier: eff.tier,
+      tierSource: eff.tierSource,
+      promo: entitlements.promo(),
       tierExpiresAt: eff.expiresAt,
       productId: eff.productId,
       subscriptionState: eff.subscriptionState,

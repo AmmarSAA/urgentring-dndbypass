@@ -24,7 +24,7 @@ describe('remote feature switches', () => {
     t = await makeTestApp({ env: { FEATURE_WA_POOL: 'false' } });
     const r = await t.app.inject({ method: 'GET', url: '/v1/features' });
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toEqual({ features: { waPool: false, waOwnLink: true, waCloud: false, telegram: true, familyV2: true } });
+    expect(r.json()).toEqual({ features: { waPool: false, waOwnLink: true, waCloud: false, telegram: true, familyV2: true }, promo: null });
   });
 
   it('reports off when the server does not run the feature at all', async () => {
