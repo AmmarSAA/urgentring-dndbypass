@@ -91,6 +91,15 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        // Exactly the release build (R8, resources shrunk, production backend, no debug-only
+        // features) under its own package and the debug key, so it installs next to the Play
+        // build on a test phone: `./gradlew :app:assembleStaging`.
+        create("staging") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".staging"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 }
 
