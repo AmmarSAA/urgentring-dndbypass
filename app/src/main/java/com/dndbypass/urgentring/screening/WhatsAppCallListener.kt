@@ -367,6 +367,38 @@ class WhatsAppCallListener : NotificationListenerService() {
         }
 
         private const val FORCE_REBIND_WAIT_MS = 10_000L
+        private const val USER_FIX_WAIT_MS = 2_500L
+
+        /**
+         * The user just came back from the page that fixes the listener (MIUI Autostart, battery
+         * exemption, Notification access). MIUI remembers its earlier refusal, so a plain
+         * [requestRebind] often isn't enough until the app restarts: if the listener hasn't
+         * connected after a short wait and Autostart is now allowed, toggle the component right
+         * away, skipping the background back-off (this is a user action, not a retry loop).
+         */
+        fun rebindAfterUserFix(context: Context, whatsAppCallsEnabled: Boolean) {
+            if (!whatsAppCallsEnabled || VoipCallTracker.listenerConnected) return
+            if (!PermissionsHelper.isNotificationListenerEnabled(context)) return
+            val appContext = context.applicationContext
+            requestRebind(appContext)
+            AppCoroutineScope.io.launch {
+                delay(USER_FIX_WAIT_MS)
+                if (VoipCallTracker.listenerConnected) return@launch
+                val blocked = ListenerHealth.autostartBlocked(
+                    xiaomiFamily = OemCompat.isXiaomiFamily(),
+                    state = OemCompat.autostartState(appContext),
+                    userConfirmed = SettingsRepository(appContext).miuiAutostartConfirmed.first()
+                )
+                if (blocked) {
+                    DebugLogger.log(appContext, "WhatsApp listener: back from the fix page but Autostart is still off")
+                    return@launch
+                }
+                synchronized(rebindLock) {
+                    rebindPrefs(appContext).edit().putLong(PREF_LAST_FORCE_WALL, System.currentTimeMillis()).apply()
+                }
+                forceRebind(appContext)
+            }
+        }
 
         private fun factsOf(sbn: StatusBarNotification): CallNotificationFacts {
             val n = sbn.notification

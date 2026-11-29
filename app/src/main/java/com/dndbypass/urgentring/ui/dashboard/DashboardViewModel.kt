@@ -128,6 +128,20 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Back from the listener's Fix page (MIUI Autostart, battery exemption): reconnect now. */
+    fun rebindWhatsAppListenerAfterFix() {
+        viewModelScope.launch {
+            WhatsAppCallListener.rebindAfterUserFix(getApplication(), settingsRepository.whatsAppCallsEnabled.first())
+            healthTickJob?.cancel()
+            healthTickJob = viewModelScope.launch {
+                repeat(HEALTH_TICKS) {
+                    healthTick.value = SystemClock.elapsedRealtime()
+                    delay(1_000)
+                }
+            }
+        }
+    }
+
     /** On every Dashboard resume: brings the WhatsApp listener back if an OEM skin dropped it. */
     fun rebindWhatsAppListenerIfNeeded() {
         viewModelScope.launch {

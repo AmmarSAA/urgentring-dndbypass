@@ -149,7 +149,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
     val autostartLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refreshTick++
         AppCoroutineScope.io.launch {
-            WhatsAppCallListener.rebindIfNeeded(context.applicationContext, settingsRepository.whatsAppCallsEnabled.first())
+            WhatsAppCallListener.rebindAfterUserFix(context.applicationContext, settingsRepository.whatsAppCallsEnabled.first())
         }
     }
     val requestWhatsAppAccess = rememberWhatsAppAccessRequest(

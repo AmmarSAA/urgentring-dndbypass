@@ -165,10 +165,17 @@ fun LocationShareScreen(
         sendSms = SmsLocationChannel.hasSendSmsPermission(context)
     )
 
+    // Missed WhatsApp calls are noticed by the WhatsApp call listener, which only runs while
+    // WhatsApp ring-through and Notification access are both on. When that path is on, the
+    // call-screening role is optional: without it only phone (SIM) calls can't trigger a share.
+    fun whatsAppMissPathOn(): Boolean =
+        whatsAppCallsShare && whatsAppRingThrough && PermissionsHelper.isNotificationListenerEnabled(context)
+
     // Everything that must be in place before the master switch may turn on.
     fun hardRequirementsMet(disclosureOk: Boolean): Boolean {
         val now = readChecks()
-        return disclosureOk && now.location && now.phoneState && now.notifications && now.callScreeningRole &&
+        return disclosureOk && now.location && now.phoneState && now.notifications &&
+            (now.callScreeningRole || whatsAppMissPathOn()) &&
             (smsEnabled || whatsAppEnabled)
     }
 
@@ -366,6 +373,7 @@ fun LocationShareScreen(
     val reqContacts = stringResource(R.string.location_share_req_contacts)
     val reqRole = stringResource(R.string.location_share_req_role)
     val reqComposer = stringResource(R.string.location_share_req_composer)
+    val whatsAppMissPathOnNow = remember(refreshTick, whatsAppCallsShare, whatsAppRingThrough) { whatsAppMissPathOn() }
     val missing = buildList {
         if (!disclosureAccepted) {
             add(Requirement(RequirementIcons.disclosure, reqDisclosure, labelReview) { withDisclosure(PendingLocationStep.FOREGROUND) })
@@ -396,7 +404,7 @@ fun LocationShareScreen(
                 permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
             })
         }
-        if (!checks.callScreeningRole) {
+        if (!checks.callScreeningRole && !whatsAppMissPathOnNow) {
             add(Requirement(RequirementIcons.role, reqRole, labelSet) {
                 runCatching { PermissionsHelper.requestCallScreeningRoleIntent(context) }.getOrNull()
                     ?.let { launchSettings(it) }
@@ -458,6 +466,10 @@ fun LocationShareScreen(
 
             // Was red error text: it's advice, so it's a quiet note now.
             QuietNote(Icons.Filled.Info, stringResource(R.string.location_share_caller_id_warning))
+            if (!checks.callScreeningRole && whatsAppMissPathOnNow) {
+                // Not a blocker: missed WhatsApp calls still share. Say what phone calls need.
+                QuietNote(Icons.Filled.Info, stringResource(R.string.location_share_role_optional_whatsapp))
+            }
             QuietNote(
                 Icons.Filled.Speed,
                 stringResource(R.string.location_share_limits, AutoSendRateLimiter.PER_CALLER_WINDOW_MINUTES, ChannelSelector.MIN_RING_MILLIS / 1000)

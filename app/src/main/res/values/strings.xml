@@ -143,6 +143,7 @@
     <string name="location_share_req_notifications">Allow notifications (the prompt is a notification)</string>
     <string name="location_share_req_contacts">Allow contacts access (needed for callers saved in your contacts)</string>
     <string name="location_share_req_role">Set Urgent Ring as your call screening app</string>
+    <string name="location_share_role_optional_whatsapp">Missed WhatsApp calls will share your location. To share after missed phone calls too, set Urgent Ring as your call screening app.</string>
     <string name="location_share_req_composer">Choose SMS or WhatsApp under \"Tap-to-send opens\"</string>
     <string name="location_share_req_add_caller">• Add at least one caller below (nobody gets your location until you do)</string>
     <string name="location_share_action_review">Review</string>

@@ -129,7 +129,7 @@ fun DashboardScreen(
     // optimization exemption; on return, ask for the listener again.
     val listenerFixLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refreshTick++
-        viewModel.rebindWhatsAppListenerIfNeeded()
+        viewModel.rebindWhatsAppListenerAfterFix()
     }
     fun fixWhatsAppListener() {
         val candidates: List<() -> Intent> = if (OemCompat.isXiaomiFamily()) {
