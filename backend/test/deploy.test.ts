@@ -43,7 +43,7 @@ describe('deploy/.env.production.example', () => {
       ADMIN_HOST: '127.0.0.1',
       FEATURE_FAMILY_V2: true,
       FAMILY_NTFY_SERVER: 'https://ur-ntfy.z88.tech',
-      FAMILY_NTFY_PUBLISH_URL: 'http://urgentring-ntfy:8080',
+      FAMILY_NTFY_PUBLISH_URL: 'http://172.30.77.11:8080',
       OTP_SENDERS: 'pool',
       OTP_DEV_LOG: false,
       FREE_PROMO_TIER: 'basic',
@@ -96,7 +96,9 @@ describe('deploy/docker-compose.yml + ntfy-server.yml', () => {
     expect(compose).toMatch(/read_only: true/);
     expect(compose.match(/<<: \*hardening/g)).toHaveLength(2);
     expect(compose).toContain('user: "1000:1000"');
-    expect(compose).toContain('127.0.0.1:18081:8080');
+    // Shared host: nothing is published; Caddy reaches the containers over hisaab-rakho_internal.
+    expect(compose).not.toMatch(/^\s*ports:/m);
+    expect(compose).toContain('name: hisaab-rakho_internal');
     expect(compose).toContain('http://localhost:8080/v1/health');
     expect(ntfy).toMatch(/^listen-http: ":8080"\r?$/m);
   });
