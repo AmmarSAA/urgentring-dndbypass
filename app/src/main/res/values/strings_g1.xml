@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Redesign group 1: onboarding, setup check (permissions) and home (dashboard).
+         strings.xml keeps its existing keys; new and moved literals live here. -->
+
+    <!-- Onboarding -->
+    <string name="g1_onb_steps_cd">Setup progress</string>
+    <string name="g1_onb_next_title">What happens next</string>
+    <string name="g1_onb_continue">Continue</string>
+    <string name="g1_onb_allow">Allow</string>
+    <string name="g1_onb_allow_finish">Allow and finish</string>
+    <string name="g1_onb_not_now">Not now</string>
+    <string name="g1_onb_skip_finish">Skip and finish</string>
+
+    <string name="g1_onb_screening_title">Let Urgent Ring see incoming calls</string>
+    <string name="g1_onb_screening_desc">This is how it spots your chosen contacts and repeat callers before the phone rings. It\'s the one thing the app can\'t work without.</string>
+    <string name="g1_onb_screening_hint">Android asks which app should be your caller ID &amp; spam app. Choose Urgent Ring. Your phone app keeps working as normal.</string>
+
+    <string name="g1_onb_contacts_title">Let saved contacts ring through</string>
+    <string name="g1_onb_contacts_desc">Android only lets a call-screening app see calls from saved contacts if it has Contacts access. Without it, only unknown numbers can ring through. Also used to show the caller\'s saved name.</string>
+    <string name="g1_onb_contacts_hint">Android will show a \"contacts\" pop-up. Tap Allow.</string>
+
+    <string name="g1_onb_notifications_title">Show the urgent-call alert</string>
+    <string name="g1_onb_notifications_desc">Needed for the full-screen alert when an urgent caller rings through, and for the \"tap to send your location\" prompt after a missed call.</string>
+    <string name="g1_onb_notifications_hint">Android will show a \"notifications\" pop-up. Tap Allow.</string>
+
+    <string name="g1_onb_fullscreen_title">Show urgent calls on the lock screen</string>
+    <string name="g1_onb_fullscreen_desc">So an urgent call looks and rings like a real call, even when your phone is locked.</string>
+    <string name="g1_onb_fullscreen_hint">In Settings, turn on \"Allow full-screen notifications\" for Urgent Ring, then press Back to return here.</string>
+
+    <string name="g1_onb_answer_title">Answer and decline from the alert</string>
+    <string name="g1_onb_answer_desc">Lets the alert\'s Answer and Decline buttons act on the real call.</string>
+    <string name="g1_onb_phone_hint">Android will show a \"phone calls\" pop-up. Tap Allow.</string>
+
+    <string name="g1_onb_callend_title">Stop the alert when the call ends</string>
+    <string name="g1_onb_callend_desc">Lets Urgent Ring see when a call is answered or hangs up, so the alert stops right away instead of after a timer.</string>
+
+    <string name="g1_onb_battery_title">Keep Urgent Ring running</string>
+    <string name="g1_onb_battery_desc">Some phones stop background apps to save battery. An exemption keeps call screening reliable.</string>
+    <string name="g1_onb_battery_hint">Tap Allow in the next pop-up.</string>
+
+    <!-- Setup check (Permissions screen) -->
+    <string name="g1_perm_title">Setup check</string>
+    <string name="g1_perm_all_set">All set</string>
+    <plurals name="g1_perm_need_attention">
+        <item quantity="one">%d thing needs attention</item>
+        <item quantity="other">%d things need attention</item>
+    </plurals>
+    <string name="g1_perm_progress_label">Checks passed</string>
+    <string name="g1_perm_summary_required">Urgent calls can\'t ring through until the required items are fixed.</string>
+    <string name="g1_perm_summary_optional">Urgent Ring works, but some parts won\'t until these are allowed.</string>
+    <string name="g1_perm_summary_all_set">Everything Urgent Ring uses is allowed on this phone.</string>
+    <string name="g1_perm_section_attention">Needs attention</string>
+    <string name="g1_perm_section_phone">Phone-specific</string>
+    <string name="g1_perm_allow">Allow</string>
+
+    <string name="g1_perm_screening_title">Call screening</string>
+    <string name="g1_perm_screening_desc">Lets Urgent Ring see incoming caller numbers before the phone rings. Only one app can hold this role; if another app takes it, set it here again.</string>
+    <string name="g1_perm_contacts_title">Contacts</string>
+    <string name="g1_perm_contacts_desc">Android only lets a call-screening app see calls from saved contacts if it has Contacts access. Without it, only unknown numbers can ring through. Also used to show caller names.</string>
+    <string name="g1_perm_notifications_title">Notifications</string>
+    <string name="g1_perm_notifications_desc">For the full-screen urgent-call alert and the \"tap to send your location\" prompt after a missed call. Without it these are silently dropped.</string>
+    <string name="g1_perm_battery_title">Battery</string>
+    <string name="g1_perm_battery_desc">An exemption keeps call screening reliable on phones that stop background apps.</string>
+    <string name="g1_perm_fullscreen_title">Full-screen alerts</string>
+    <string name="g1_perm_fullscreen_desc">Shows the urgent-call alert over the lock screen, like a real call.</string>
+    <string name="g1_perm_answer_title">Answer &amp; decline</string>
+    <string name="g1_perm_answer_desc">Lets the alert\'s Answer and Decline buttons act on the real call.</string>
+    <string name="g1_perm_callend_title">Stop alert when call ends</string>
+    <string name="g1_perm_callend_desc">Stops the alert as soon as the call is answered or ends, instead of always waiting out a fixed timer.</string>
+
+    <!-- Home (Dashboard) -->
+    <string name="g1_home_title">Urgent Ring</string>
+    <string name="g1_home_switch_label">Ring-through</string>
+    <string name="g1_home_status_ready">On · All set</string>
+    <string name="g1_home_status_attention">On · Needs attention</string>
+    <string name="g1_home_status_blocked">On · Not working</string>
+    <string name="g1_home_status_off">Off</string>
+    <string name="g1_home_title_ready">Urgent calls will ring</string>
+    <string name="g1_home_title_attention">Some calls may be missed</string>
+    <string name="g1_home_title_blocked">Calls can\'t ring through yet</string>
+    <string name="g1_home_title_off">Urgent calls stay silent</string>
+    <string name="g1_home_body_off">Turn on to let the people you choose, and repeat callers, ring through Silent and Do Not Disturb.</string>
+
+    <string name="g1_home_setup_title">Finish setup</string>
+    <plurals name="g1_home_setup_left">
+        <item quantity="one">%d thing left</item>
+        <item quantity="other">%d things left</item>
+    </plurals>
+    <string name="g1_home_setup_role">Set as call-screening app</string>
+    <string name="g1_home_setup_role_why">Without it, no phone call can ring through.</string>
+    <string name="g1_home_setup_contacts">Allow contacts</string>
+    <string name="g1_home_setup_contacts_why">Without it, calls from saved contacts can\'t ring through.</string>
+    <string name="g1_home_setup_notifications">Allow notifications</string>
+    <string name="g1_home_setup_notifications_why">For the urgent-call alert and the location prompt.</string>
+    <string name="g1_home_setup_whatsapp">Turn on Notification access</string>
+    <string name="g1_home_setup_whatsapp_why">Without it, WhatsApp calls can\'t ring through.</string>
+    <string name="g1_home_setup_fix">Fix setup</string>
+
+    <string name="g1_home_quick_add">Add a person</string>
+    <string name="g1_home_quick_add_sub">Set their own rule</string>
+    <string name="g1_home_quick_setup">Setup check</string>
+    <string name="g1_home_quick_setup_ok">Review permissions</string>
+    <plurals name="g1_home_quick_setup_missing">
+        <item quantity="one">%d needs attention</item>
+        <item quantity="other">%d need attention</item>
+    </plurals>
+
+    <string name="g1_home_section_features">Features</string>
+    <string name="g1_home_section_preferences">Preferences</string>
+    <string name="g1_home_section_help">Help &amp; support</string>
+    <string name="g1_home_rules">Caller rules</string>
+    <string name="g1_home_rules_sub">Who can ring through</string>
+    <string name="g1_home_activity">Call activity</string>
+    <string name="g1_home_activity_sub">Calls that rang through or stayed silent</string>
+    <string name="g1_home_location">Location sharing</string>
+    <string name="g1_home_location_sub">Send your location after a missed call</string>
+    <string name="g1_home_help">Help &amp; feedback</string>
+    <string name="g1_home_help_sub">Questions and contact</string>
+    <string name="g1_home_support_sub">Rate or share the app</string>
+
+    <string name="g1_home_hidden_title">Count hidden numbers</string>
+    <string name="g1_home_hidden_off">Not counted (recommended)</string>
+    <string name="g1_home_hidden_on">Counted under \"All callers\"</string>
+    <string name="g1_home_hidden_info_cd">About hidden numbers</string>
+    <string name="g1_home_hidden_sheet_title">Hidden numbers</string>
+    <string name="g1_home_hidden_sheet_intro">Some calls have no caller ID, like private, withheld or unknown numbers.</string>
+    <string name="g1_home_hidden_sheet_off_title">Off (recommended)</string>
+    <string name="g1_home_hidden_sheet_off_body">Hidden callers never count and never ring through.</string>
+    <string name="g1_home_hidden_sheet_on_title">On</string>
+    <string name="g1_home_hidden_sheet_on_body">They count under your \"All callers\" rule. All hidden callers share one counter, so unrelated private or spam calls can add up and ring through.</string>
+    <string name="g1_home_hidden_sheet_done">Got it</string>
+
+    <string name="g1_home_version">Urgent Ring %1$s</string>
+
+    <string name="g1_home_role_dialog_title">Make Urgent Ring your call-screening app?</string>
+    <string name="g1_home_role_dialog_text">Android only lets your call-screening app check calls before they ring. Until Urgent Ring has this role no phone call can ring through, so Ring-through stays off.</string>
+    <string name="g1_home_role_dialog_confirm">Continue</string>
+    <string name="g1_home_role_dialog_dismiss">Not now</string>
+</resources>

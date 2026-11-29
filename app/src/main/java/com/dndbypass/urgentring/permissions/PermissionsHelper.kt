@@ -2,13 +2,14 @@ package com.dndbypass.urgentring.permissions
 
 import android.app.NotificationManager
 import android.app.role.RoleManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import com.dndbypass.urgentring.screening.WhatsAppCallListener
 
 object PermissionsHelper {
 
@@ -59,14 +60,55 @@ object PermissionsHelper {
 
     // Undocumented but widely-used deep link straight to MIUI's own per-app permission
     // editor (where "Display pop-up windows while running in the background" lives).
-    // Not guaranteed to exist on every MIUI version/region, so callers should catch
-    // ActivityNotFoundException and fall back to appInfoIntent().
-    fun miuiPermissionEditorIntent(context: Context): Intent =
-        Intent().apply {
-            component = ComponentName(
-                "com.miui.securitycenter",
-                "com.miui.permcenter.permissions.PermissionsEditorActivity"
+    // Not guaranteed to exist on every MIUI version/region; OemCompat.backgroundPopupIntents
+    // has the full fallback chain.
+    fun miuiPermissionEditorIntent(context: Context): Intent = OemCompat.backgroundPopupIntents(context).first()()
+
+    /**
+     * "Display over other apps" (SYSTEM_ALERT_WINDOW). Granting it is what lets Android 10+
+     * start the urgent call screen while another app is in front; Urgent Ring only draws over
+     * other apps while an urgent call is ringing.
+     */
+    fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    /** The overlay switch for this app, then the list of all apps, then app details. */
+    fun overlaySettingsIntents(context: Context): List<() -> Intent> = listOf(
+        { Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")) },
+        { Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION) },
+        { appInfoIntent(context) }
+    )
+
+    // Notification access for WhatsAppCallListener (WhatsApp calls ringing through). The user
+    // grants it on a system Settings page; it can be revoked there at any time.
+    fun isNotificationListenerEnabled(context: Context): Boolean =
+        NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+    /** Android 11+: straight to this app's Notification-access switch. */
+    fun notificationListenerDetailIntent(context: Context): Intent {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return notificationListenerSettingsIntent()
+        return Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).apply {
+            putExtra(
+                Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                WhatsAppCallListener.componentName(context).flattenToString()
             )
-            putExtra("extra_pkgname", context.packageName)
         }
+    }
+
+    /**
+     * Whether Android's "restricted settings" block can apply to this install: Android 13+ only
+     * restricts Notification access for apps not installed from an app store (sideloaded APKs).
+     * A Google Play install never hits it, so its workaround is only shown to other installs.
+     */
+    fun mayHitRestrictedSettings(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val installer = runCatching {
+            context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+        }.getOrNull()
+        return installer != PLAY_STORE_PACKAGE
+    }
+
+    private const val PLAY_STORE_PACKAGE = "com.android.vending"
+
+    /** The list of every app with Notification access. */
+    fun notificationListenerSettingsIntent(): Intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
 }

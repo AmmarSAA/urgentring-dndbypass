@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Redesign group 2: caller rules, location sharing, family, WhatsApp / Telegram links, plans.
+         strings.xml keeps its existing keys; new and moved literals live here. -->
+
+    <string name="g2_cancel">Cancel</string>
+
+    <!-- Caller rules list -->
+    <string name="g2_rules_title">Caller rules</string>
+    <string name="g2_rules_subtitle">Choose who can ring through Silent and Do Not Disturb. A caller\'s own rule always wins.</string>
+    <string name="g2_rules_add">Add rule</string>
+    <string name="g2_rules_everyone">Everyone</string>
+    <string name="g2_rules_specific">Specific callers</string>
+    <string name="g2_rules_all_callers">All callers</string>
+    <string name="g2_rules_default_badge">Default</string>
+    <string name="g2_rules_empty_title">No specific callers yet</string>
+    <string name="g2_rules_empty_body">Let family through on the very first call, or keep a number silent however often it calls.</string>
+    <string name="g2_rules_contacts_off_title">Contacts access is off</string>
+    <string name="g2_rules_contacts_off_body">Android won\'t let Urgent Ring screen calls from people saved in your contacts, so rules for saved contacts won\'t work until you allow it.</string>
+    <string name="g2_rules_open_permissions">Open setup check</string>
+
+    <!-- Rule summaries -->
+    <string name="g2_rule_rings_first">Rings through on the first call</string>
+    <string name="g2_rule_rings_nth">Rings on the %1$s call within %2$d min</string>
+    <string-array name="g2_ordinals">
+        <item>first</item>
+        <item>2nd</item>
+        <item>3rd</item>
+        <item>4th</item>
+        <item>5th</item>
+        <item>6th</item>
+        <item>7th</item>
+        <item>8th</item>
+        <item>9th</item>
+        <item>10th</item>
+    </string-array>
+    <string name="g2_rule_never">Never rings through</string>
+    <string name="g2_rule_off">Off · follows All callers</string>
+    <string name="g2_rule_default_off">Off · only callers with their own rule can ring through</string>
+
+    <!-- Rule editor -->
+    <string name="g2_rule_new_title">New caller rule</string>
+    <string name="g2_rule_edit_title">Caller rule</string>
+    <string name="g2_rule_section_who">Who</string>
+    <string name="g2_rule_section_what">What happens</string>
+    <string name="g2_rule_section_status">Status</string>
+    <string name="g2_rule_phone_label">Phone number</string>
+    <string name="g2_rule_name_label">Name (optional)</string>
+    <string name="g2_rule_pick_contact">Pick from contacts</string>
+    <string name="g2_rule_number_locked">Can\'t be changed. Delete the rule to use another number.</string>
+    <string name="g2_rule_default_explainer">Applies to everyone who doesn\'t have their own rule. A caller\'s own rule always wins.</string>
+    <string name="g2_rule_choice_rings">Rings through</string>
+    <string name="g2_rule_choice_never">Never rings</string>
+    <string name="g2_rule_rings_explainer">Repeat calls break through Silent and Do Not Disturb.</string>
+    <string name="g2_rule_never_sentence">This number never rings through</string>
+    <string name="g2_rule_never_explainer">Its calls stay silent during Silent and Do Not Disturb, however often it calls. Call counts don\'t apply.</string>
+    <string name="g2_rule_calls_needed">Calls needed</string>
+    <string name="g2_rule_calls_needed_help">1 means the first call rings</string>
+    <string name="g2_rule_fewer_calls">Fewer calls</string>
+    <string name="g2_rule_more_calls">More calls</string>
+    <string name="g2_rule_within">Within</string>
+    <string name="g2_rule_minutes_value">%1$d min</string>
+    <string name="g2_rule_time_window">Time window</string>
+    <string name="g2_rule_use_rule">Use this rule</string>
+    <string name="g2_rule_use_rule_desc">When off, this number follows All callers.</string>
+    <string name="g2_rule_use_rule_default_desc">When off, only callers with their own rule can ring through. This isn\'t the main switch on Home.</string>
+    <string name="g2_rule_save_new">Save rule</string>
+    <string name="g2_rule_save_changes">Save changes</string>
+    <string name="g2_rule_delete_action">Delete rule</string>
+    <string name="g2_rule_delete_title">Delete this rule?</string>
+    <string name="g2_rule_delete_body">Calls from %1$s will follow the \"All callers\" rule again.</string>
+    <string name="g2_rule_this_number">this number</string>
+    <string name="g2_rule_delete_confirm">Delete</string>
+    <string name="g2_rule_duplicate_title">Rule already exists</string>
+    <string name="g2_rule_duplicate_body">There is already a rule for %1$s. Saving here would replace it (including a \"never ring through\" exclusion). Edit the existing rule instead?</string>
+    <string name="g2_rule_duplicate_edit">Edit existing rule</string>
+    <string name="g2_rule_contact_no_number">That contact has no phone number to use.</string>
+    <string name="g2_rule_no_contacts_app">No contacts app found. Type the number instead.</string>
+
+    <!-- Location sharing -->
+    <string name="g2_loc_switch_label">Location sharing</string>
+    <string name="g2_loc_setup_progress">Setup steps</string>
+    <string name="g2_loc_req_add_caller">Add at least one person below. Nobody gets your location until you do.</string>
+    <string name="g2_loc_people_empty_title">No one yet</string>
+    <string name="g2_loc_precise">Allowed, precise</string>
+    <string name="g2_loc_approximate">Allowed, approximate</string>
+    <string name="g2_loc_background_first">Allow Location first.</string>
+    <string name="g2_loc_privacy_section">Privacy</string>
+    <string name="g2_loc_consent_title">Location consent</string>
+    <string name="g2_privacy_policy">Privacy policy</string>
+    <string name="g2_privacy_no_browser">No browser app found. The policy is at %1$s</string>
+
+    <!-- Tap-to-send card (ShareLocationActivity) -->
+    <string name="g2_share_title">Send your location to %1$s</string>
+    <string name="g2_share_finding">Finding your location…</string>
+    <string name="g2_share_without_location">Message without location</string>
+    <string name="g2_share_send_as_text">Send as text</string>
+    <string name="g2_share_close">Close</string>
+
+    <!-- Family -->
+    <string name="g2_family_paired_confirmed">Paired</string>
+
+    <!-- WhatsApp / Telegram links -->
+    <string name="g2_link_status_connected">Connected</string>
+    <string name="g2_link_status_not_connected">Not connected</string>
+    <string name="g2_link_status_linked">Linked</string>
+    <string name="g2_link_status_attention">Needs attention</string>
+
+    <!-- Plans -->
+    <string name="g2_plans_section_plans">Plans</string>
+</resources>

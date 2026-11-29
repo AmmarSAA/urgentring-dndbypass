@@ -1,0 +1,36 @@
+{
+  "name": "urgentring-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Urgent Ring automatic missed-call location sender (WhatsApp + Telegram)",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "dev": "npm run build && node --env-file=.env dist/server.js",
+    "test": "tsc -p tsconfig.test.json && vitest run",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "pool": "node dist/cli/pool.js",
+    "admin": "node dist/cli/pool.js"
+  },
+  "dependencies": {
+    "@fastify/rate-limit": "11.3.0",
+    "@googleapis/androidpublisher": "42.3.1",
+    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "better-sqlite3": "13.2.0",
+    "fastify": "5.12.8",
+    "google-auth-library": "11.3.4",
+    "grammy": "1.48.0",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "24.19.2",
+    "typescript": "7.0.2",
+    "vitest": "5.1.1"
+  }
+}

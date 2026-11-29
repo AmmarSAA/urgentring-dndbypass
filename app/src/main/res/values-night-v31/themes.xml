@@ -1,0 +1,9 @@
+<resources>
+    <!-- Android 12+ night variant: see values-v31/themes.xml. -->
+    <style name="Theme.UrgentRing" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ur_window_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/ur_window_bg</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/ur_splash_icon_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_icon</item>
+    </style>
+</resources>

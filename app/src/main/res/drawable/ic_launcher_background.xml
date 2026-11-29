@@ -1,9 +1,36 @@
+<!-- Adaptive-icon background: brand gradient (#E06F69 -> #9D3C36, top-left to bottom-right)
+     with three faint concentric rings behind the bell (see design 07-brand). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="108"
+                android:startColor="#E06F69"
+                android:endColor="#9D3C36" />
+        </aapt:attr>
+    </path>
     <path
-        android:fillColor="#D32F2F"
-        android:pathData="M0,0h108v108h-108z" />
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.2"
+        android:strokeAlpha="0.10"
+        android:pathData="M14,54a40,40 0,1 1,80 0a40,40 0,1 1,-80 0" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.2"
+        android:strokeAlpha="0.10"
+        android:pathData="M4,54a50,50 0,1 1,100 0a50,50 0,1 1,-100 0" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.2"
+        android:strokeAlpha="0.10"
+        android:pathData="M-6,54a60,60 0,1 1,120 0a60,60 0,1 1,-120 0" />
 </vector>

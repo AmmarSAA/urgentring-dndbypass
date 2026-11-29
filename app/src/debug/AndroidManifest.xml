@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Automatic location text after a missed call, only to callers the user set to
+         "Automatic text message" after a per-caller consent dialog. Never used for anything else.
+         Debug-only until Play approves the SMS Permissions Declaration (restricted permission);
+         then move this line to src/main/AndroidManifest.xml and set AUTO_SMS_AVAILABLE for
+         release builds in app/build.gradle.kts. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+
+    <!-- Debug builds only: lets the developer settings point the app at a local backend over
+         plain http (e.g. http://10.0.2.2:8080 from the emulator). Release builds use https only. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

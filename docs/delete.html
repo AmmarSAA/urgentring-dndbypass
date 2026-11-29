@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Urgent Ring — Delete Your Data</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 20px; line-height: 1.6; color: #1b1b1b; }
+  h1 { color: #d32f2f; }
+  h2 { margin-top: 32px; }
+  code { background: #f2f2f2; padding: 2px 6px; border-radius: 4px; }
+  .updated { color: #666; font-size: 0.9em; }
+</style>
+</head>
+<body>
+<h1>Delete your Urgent Ring data</h1>
+<p class="updated">Urgent Ring, by Ammar S. &middot; Last updated: November 29, 2026</p>
+
+<p>Urgent Ring has no username or password. The only account-like record is your <strong>verified
+number</strong> (if you verified one on the Family screen) and, for paid plans, your install's
+<strong>plan record</strong> on the Urgent Ring server. Everything else is stored only on your phone.</p>
+
+<h2>In the app</h2>
+<ol>
+  <li><strong>Remove your verified number:</strong> Family &rarr; Your number &rarr; Remove. The server deletes
+    your number's keyed hash and masked form, your app's public key, your inbox and your add-requests.</li>
+  <li><strong>Delete everything on the server for this install:</strong> Plans &rarr; Delete my server data.
+    This also deletes the install id, plan link, Telegram chat links, a linked WhatsApp session and the send
+    log, and stops all automatic WhatsApp and Telegram messages. It does not cancel a Google Play
+    subscription; do that in Google Play.</li>
+  <li><strong>Unpair family phones:</strong> Family &rarr; Unpair, for each QR pairing (this tells the other
+    phone too).</li>
+  <li><strong>Delete the data on your phone:</strong> uninstall the app, or Android Settings &rarr; Apps
+    &rarr; Urgent Ring &rarr; Storage &rarr; Clear data.</li>
+</ol>
+<p>Uninstalling alone does <strong>not</strong> delete your data on the Urgent Ring server, so do steps 1 and
+2 first.</p>
+
+<h2>Without the app</h2>
+<p>Email <strong>contact@ammarsaa.com</strong> with the subject &ldquo;Delete my Urgent Ring data&rdquo;.</p>
+<ul>
+  <li><strong>Verified number:</strong> include the number. We send a code to it by WhatsApp to confirm it is
+    yours, then delete its server data.</li>
+  <li><strong>Paid plan:</strong> write from the Google account's email address and include the Google Play
+    order number (it starts with &ldquo;GPA.&rdquo;).</li>
+</ul>
+<p>We reply by email when the deletion is done.</p>
+
+<h2>What is deleted and what is kept</h2>
+<ul>
+  <li><strong>Deleted:</strong> your verified number's hash and masked form, public key, inbox, add-requests,
+    install id, plan link, Telegram chat links, linked WhatsApp session and send log.</li>
+  <li><strong>Kept for abuse prevention:</strong> blocks and decline cooldowns other people set against your
+    number (as keyed hashes) and timestamp-only counters (24 hours); abuse counters tied to a Google Play
+    subscription, with numbers only as keyed hashes, for up to 30 days.</li>
+  <li><strong>Automatic expiry without a request:</strong> a verified number unused for 365 days is deleted;
+    send-log entries after 30 days; encrypted relay messages after about 12 hours.</li>
+</ul>
+
+<p>Full details are in the <a href="index.html#delete">privacy policy</a>.</p>
+</body>
+</html>

@@ -1,0 +1,14 @@
+node_modules
+dist
+data
+test
+.env
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.production.example
+**/*.db
+**/*.db-*
+*.md
+deploy/*.md
+coverage

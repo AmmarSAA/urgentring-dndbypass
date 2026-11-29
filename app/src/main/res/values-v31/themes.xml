@@ -1,0 +1,11 @@
+<resources>
+    <!-- Android 12+ variant: same as values/themes.xml plus platform splash-screen colours
+         and the app bell as the splash icon. Platform attributes only (no core-splashscreen,
+         no keep-on-screen hold). -->
+    <style name="Theme.UrgentRing" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ur_window_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/ur_window_bg</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/ur_splash_icon_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_icon</item>
+    </style>
+</resources>

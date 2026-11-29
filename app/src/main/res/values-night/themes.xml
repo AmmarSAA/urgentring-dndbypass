@@ -1,0 +1,7 @@
+<resources>
+    <!-- Dark variant of the platform theme so the window background behind Compose (and any
+         startup frame) is dark in night mode instead of flashing white. -->
+    <style name="Theme.UrgentRing" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ur_window_bg</item>
+    </style>
+</resources>

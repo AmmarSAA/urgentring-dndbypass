@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Lets the user pick contacts when creating a caller rule. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -11,15 +12,71 @@
     <!-- Lets the incoming-call screen launch over the lock screen. Android 14+ also
          requires the user to grant this via Settings; see PermissionsHelper. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- "Display over other apps", requested from the Setup check while "Full-screen urgent
+         alert" is on. Android 10+ only lets an app start an activity from the background (the
+         urgent call screen while another app is in front) when the user granted this; Android
+         15+ also needs a visible overlay window at that moment. Urgent Ring draws over other
+         apps only while an urgent call is ringing (a small banner, or the call screen itself when
+         the phone maker's software blocked it). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Lets the incoming-call screen's Answer/Decline buttons act on the real call. -->
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <!-- Lets us detect when the call ends so the alert can stop immediately instead of
          always waiting out a fixed timer. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- Optional "share my location on missed calls" feature (off until the user accepts the
+         in-app location disclosure and enables it, and only for callers the user selected).
+         Per caller the user picks how: an automatic text message (SEND_SMS, debug builds for now), family push
+         to a paired Urgent Ring phone (encrypted, via an ntfy relay; needs INTERNET), or the
+         tap-to-send notification that opens the SMS / WhatsApp composer. Background location
+         is needed for automatic sends (the fix is taken right after the missed call, usually
+         with the phone locked) and optional for tap-to-send (gets the message ready). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- SEND_SMS (automatic location texts) is declared in src/debug/AndroidManifest.xml only,
+         until Play approves the SMS Permissions Declaration; see app/build.gradle.kts. -->
+    <!-- Family push (encrypted location to / from a paired phone through an ntfy relay), and for
+         Basic / Pro members the Urgent Ring server (automatic WhatsApp / Telegram messages, plan
+         verification; see backend/API.md). Google Play Billing adds its own BILLING permission.
+         No analytics, ads or other network use. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Family push receiving: while at least one pairing has alerts on, a foreground service
+         keeps the relay connection open (with a silent ongoing notification), and is restarted
+         after a reboot / app update. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Only to scan a family member's pairing QR code, when the user taps "Scan their code".
+         Requested at that moment; no pictures are taken or kept. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
+    <!-- The family-push alert opens the sender's location in a map app (geo:), falling back to
+         a maps web link in the browser. -->
+    <queries>
+        <!-- "Open WhatsApp" next to the pairing code on the Link my WhatsApp screen (Pro). -->
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
+    <!-- ANSWER_PHONE_CALLS / READ_PHONE_STATE imply telephony; the app still installs (with the
+         call features simply idle) on devices without it. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
         android:name=".UrgentRingApplication"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
@@ -51,6 +108,52 @@
         </service>
 
         <!--
+          Quick Settings tile that turns Urgent Ring on/off from the notification pane. Bound by
+          System UI each time the panel opens (not an active tile), so it always shows the
+          stored state. TOGGLEABLE_TILE lets accessibility services announce it as a switch.
+        -->
+        <service
+            android:name=".tile.UrgentRingTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_tile"
+            android:label="@string/qs_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <!--
+          Optional "Ring through for WhatsApp calls" (off by default). Bound only after the user
+          grants Notification access in Settings, following an in-app disclosure. It drops every
+          notification that isn't from WhatsApp / WhatsApp Business at once and only checks theirs
+          for incoming calls; only the 7-day call history is stored, and nothing about calls or
+          notifications is ever sent off the phone. It unbinds itself while the WhatsApp switch is off.
+        -->
+        <service
+            android:name=".screening.WhatsAppCallListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <!--
+              Data minimization (Android 12+): by default only ask for the notification types a
+              WhatsApp call uses (alerting while ringing, ongoing while in a call); silent ones
+              are not delivered. Only a default: the user can still turn "silent" on in the
+              Notification-access page (e.g. if WhatsApp's call channel was set to silent).
+              Ignored below API 31.
+            -->
+            <meta-data
+                android:name="android.service.notification.default_filter_types"
+                android:value="conversations|alerting|ongoing" />
+        </service>
+
+        <!--
           Launched via a full-screen notification intent when a call crosses the
           threshold, so it can show over the lock screen like a real incoming call.
           Not shown in Recents since it's a transient alert, not a normal app screen.
@@ -61,6 +164,61 @@
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
             android:theme="@style/Theme.UrgentRing" />
+
+        <!--
+          Opened only by tapping the missed-call location prompt notification. Briefly finds the
+          user's location, then opens their SMS / WhatsApp composer with it filled in. Its own
+          empty task affinity keeps it from pulling the main app to the front.
+        -->
+        <activity
+            android:name=".locationshare.ShareLocationActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Sent / delivered reports for automatic location texts. Not exported: only the app's
+             own PendingIntents (fired by the telephony stack) reach it. -->
+        <receiver
+            android:name=".locationshare.SmsStatusReceiver"
+            android:exported="false" />
+
+        <!--
+          Family push receiver: holds ntfy's JSON stream for the paired topics while at least one
+          pairing has alerts on, so a family member's "couldn't answer your call" location shows
+          within seconds. Stops by itself when the last pairing is removed or muted.
+        -->
+        <service
+            android:name=".locationshare.family.FamilyListenerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Receives end-to-end encrypted missed-call location alerts from a family member's Urgent Ring (paired by QR code, or with a verified number) over a long-lived connection to a self-hostable ntfy push relay (no Firebase). Runs only while the user has a pairing or a verified number with alerts switched on." />
+        </service>
+
+        <!-- Decline / Block on a family add-request notification, and Block on a location from
+             a verified stranger. Not exported: only the app's own PendingIntents reach it. -->
+        <receiver
+            android:name=".locationshare.family.FamilyRequestActionReceiver"
+            android:exported="false" />
+
+        <!-- Restarts the family-push listener after a reboot or app update (only if paired). -->
+        <receiver
+            android:name=".locationshare.family.FamilyBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- QR scanner for family pairing (zxing-android-embedded): follow the device rotation. -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="fullSensor"
+            tools:replace="screenOrientation" />
 
     </application>
 </manifest>
